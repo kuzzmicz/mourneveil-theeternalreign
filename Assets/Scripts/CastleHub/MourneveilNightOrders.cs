@@ -6,7 +6,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-// v1.2 — Orders of the Night.
+// v1.2b — Orders of the Night: choose a specific servant, with stat-based rewards.
 // Attached to _ParkSystems, alongside MourneveilParkGame and MourneveilCastleHub.
 // No new save file. Missions live in ParkProgress.nightOrders, stored in the same JSON.
 [Serializable]
@@ -49,6 +49,14 @@ public sealed class MourneveilNightOrders : MonoBehaviour
     private Button spyButton;
     private TMP_Text hunterCaption;
     private TMP_Text spyCaption;
+    private TMP_Text hunterChoiceCaption;
+    private TMP_Text spyChoiceCaption;
+    private Button hunterPrevButton;
+    private Button hunterNextButton;
+    private Button spyPrevButton;
+    private Button spyNextButton;
+    private int selectedHunterId = -1;
+    private int selectedSpyId = -1;
     private TMP_Text activeMissionText;
     private TMP_Text noteText;
     private MourneveilForgottenLibrary library;
@@ -123,7 +131,7 @@ public sealed class MourneveilNightOrders : MonoBehaviour
         if (drawer != null && drawerGroup != null)
         {
             drawer.anchoredPosition = Vector2.MoveTowards(drawer.anchoredPosition,
-                new Vector2(visible ? 1315f : 1965f, -237f),
+                new Vector2(visible ? 1315f : 1965f, -218f),
                 drawerSlideSpeed * Time.unscaledDeltaTime);
             drawerGroup.alpha = Mathf.MoveTowards(drawerGroup.alpha,
                 visible ? 1f : 0f, 8f * Time.unscaledDeltaTime);
@@ -151,51 +159,98 @@ public sealed class MourneveilNightOrders : MonoBehaviour
         return false;
     }
 
-    private int CountAvailable(ParkFollowerRole role)
+    // Only followers with the appropriate role and no active order can be selected.
+    // The returned list is always built from the current save data.
+    private List<ParkFollower> AvailableFollowers(ParkFollowerRole role)
     {
-        int result = 0;
-        List<ParkFollower> followers = parkGame.State.followers;
-        if (followers == null) return 0;
-        foreach (ParkFollower ally in followers)
-            if (ally != null && ally.role == role && !IsBusy(ally.id)) result++;
+        List<ParkFollower> result = new List<ParkFollower>();
+        if (parkGame.State.followers == null) return result;
+        foreach (ParkFollower ally in parkGame.State.followers)
+            if (ally != null && ally.role == role && !IsBusy(ally.id))
+                result.Add(ally);
         return result;
     }
 
-    private ParkFollower FirstAvailable(ParkFollowerRole role)
+    private ParkFollower GetSelected(ParkFollowerRole role)
     {
-        if (parkGame.State.followers == null) return null;
-        foreach (ParkFollower ally in parkGame.State.followers)
-            if (ally != null && ally.role == role && !IsBusy(ally.id)) return ally;
-        return null;
+        List<ParkFollower> candidates = AvailableFollowers(role);
+        bool hunter = role == ParkFollowerRole.Hunter;
+        if (candidates.Count == 0)
+        {
+            if (hunter) selectedHunterId = -1;
+            else selectedSpyId = -1;
+            return null;
+        }
+        int targetId = hunter ? selectedHunterId : selectedSpyId;
+        foreach (ParkFollower ally in candidates)
+            if (ally.id == targetId) return ally;
+
+        ParkFollower first = candidates[0];
+        if (hunter) selectedHunterId = first.id;
+        else selectedSpyId = first.id;
+        return first;
+    }
+
+    private void CycleServant(ParkFollowerRole role, int direction)
+    {
+        List<ParkFollower> candidates = AvailableFollowers(role);
+        if (candidates.Count == 0) { RefreshUI(); return; }
+        int id = role == ParkFollowerRole.Hunter ? selectedHunterId : selectedSpyId;
+        int index = candidates.FindIndex(ally => ally.id == id);
+        if (index < 0) index = 0;
+        else index = (index + direction + candidates.Count) % candidates.Count;
+        if (role == ParkFollowerRole.Hunter) selectedHunterId = candidates[index].id;
+        else selectedSpyId = candidates[index].id;
+        RefreshUI();
+    }
+
+    // Preview and actual reward deliberately use the same calculation.
+    // Stats are clamped because older saves may contain unusual values.
+    private int CalculateReward(int kind, ParkFollower ally)
+    {
+        if (ally == null) return 0;
+        int strength = Mathf.Clamp(ally.strength, 0, 100);
+        int stealth = Mathf.Clamp(ally.stealth, 0, 100);
+        int intelligence = Mathf.Clamp(ally.intelligence, 0, 100);
+        return kind == 0
+            ? bloodReward + (strength + stealth) / 10
+            : suspicionReduction + (stealth + intelligence) / 25;
     }
 
     private void Dispatch(int kind)
     {
+        // Clear elapsed orders before checking who is available.
+        ProcessCompletedMissions();
         if (parkGame.State.currentHuman != null)
         {
             ShowNote("Finish your encounter before issuing orders.");
             return;
         }
         ParkFollowerRole role = kind == 0 ? ParkFollowerRole.Hunter : ParkFollowerRole.Spy;
-        ParkFollower ally = FirstAvailable(role);
+        ParkFollower ally = GetSelected(role);
         if (ally == null)
         {
             ShowNote("No available " + role + ". Train one in SERVANTS or wait for a mission.");
+            RefreshUI();
             return;
         }
 
+        // The reward is frozen when the order begins. Updating traits, role or
+        // Inspector settings later won't change the reward of an active mission.
+        int reward = CalculateReward(kind, ally);
         double duration = kind == 0 ? hunterDurationSeconds : spyDurationSeconds;
         long ticks = DateTime.UtcNow.Ticks + (long)(duration * TimeSpan.TicksPerSecond);
         EnsureOrderList().Add(new MourneveilNightOrder
         {
             followerId = ally.id,
             kind = kind,
-            rewardAmount = kind == 0 ? bloodReward : suspicionReduction,
+            rewardAmount = reward,
             finishUtcTicks = ticks
         });
         string name = string.IsNullOrEmpty(ally.title) ? "A vampire" : ally.title;
         string mission = kind == 0 ? "Blood Expedition" : "Silent Network";
-        string message = name + " departed on " + mission + ".";
+        string prize = kind == 0 ? "+" + reward + " Blood" : "-" + reward + " Suspicion";
+        string message = name + " departed on " + mission + " (" + prize + ").";
         parkGame.CommitNightOrderChange(message);
         ShowNote(message);
         RefreshUI();
@@ -291,14 +346,33 @@ public sealed class MourneveilNightOrders : MonoBehaviour
     private void RefreshUI()
     {
         if (!ready || parkGame == null || parkGame.State == null) return;
-        int availableHunters = CountAvailable(ParkFollowerRole.Hunter);
-        int availableSpies = CountAvailable(ParkFollowerRole.Spy);
+        ParkFollower hunter = GetSelected(ParkFollowerRole.Hunter);
+        ParkFollower spy = GetSelected(ParkFollowerRole.Spy);
+        int hunterCount = AvailableFollowers(ParkFollowerRole.Hunter).Count;
+        int spyCount = AvailableFollowers(ParkFollowerRole.Spy).Count;
         int active = EnsureOrderList().Count;
         deskCaption.text = active > 0 ? "NIGHT ORDERS  (" + active + " ACTIVE)" : "NIGHT ORDERS";
-        hunterCaption.text = "SEND HUNTER   /   +" + bloodReward + " BLOOD";
-        spyCaption.text = "SEND SPY   /   -" + suspicionReduction + " SUSPICION";
-        hunterButton.interactable = availableHunters > 0 && parkGame.State.currentHuman == null;
-        spyButton.interactable = availableSpies > 0 && parkGame.State.currentHuman == null;
+
+        hunterChoiceCaption.text = hunter == null
+            ? "NO FREE HUNTER  /  ASSIGN ONE IN SERVANTS"
+            : (string.IsNullOrEmpty(hunter.title) ? "Vampire #" + hunter.id : hunter.title) +
+              "  /  STR " + hunter.strength + "   STE " + hunter.stealth;
+        spyChoiceCaption.text = spy == null
+            ? "NO FREE SPY  /  ASSIGN ONE IN SERVANTS"
+            : (string.IsNullOrEmpty(spy.title) ? "Vampire #" + spy.id : spy.title) +
+              "  /  STE " + spy.stealth + "   INT " + spy.intelligence;
+        hunterCaption.text = hunter == null ? "SEND HUNTER"
+            : "SEND SELECTED HUNTER   /   +" + CalculateReward(0, hunter) + " BLOOD";
+        spyCaption.text = spy == null ? "SEND SPY"
+            : "SEND SELECTED SPY   /   -" + CalculateReward(1, spy) + " SUSPICION";
+
+        bool canSend = parkGame.State.currentHuman == null;
+        hunterButton.interactable = hunter != null && canSend;
+        spyButton.interactable = spy != null && canSend;
+        hunterPrevButton.interactable = hunterCount > 1;
+        hunterNextButton.interactable = hunterCount > 1;
+        spyPrevButton.interactable = spyCount > 1;
+        spyNextButton.interactable = spyCount > 1;
 
         StringBuilder builder = new StringBuilder();
         builder.Append("ACTIVE MISSIONS: ").Append(active).Append("\n");
@@ -307,7 +381,7 @@ public sealed class MourneveilNightOrders : MonoBehaviour
         foreach (MourneveilNightOrder order in EnsureOrderList())
         {
             if (order == null) continue;
-            if (shown >= 4) { builder.Append("\n...and more"); break; }
+            if (shown >= 3) { builder.Append("\n...and more"); break; }
             ParkFollower ally = parkGame.GetFollower(order.followerId);
             string name = ally == null ? "Vampire #" + order.followerId : ally.title;
             long leftTicks = Math.Max(0L, order.finishUtcTicks - DateTime.UtcNow.Ticks);
@@ -315,21 +389,22 @@ public sealed class MourneveilNightOrders : MonoBehaviour
             builder.Append("\n").Append(name).Append("  /  ")
                 .Append(order.kind == 0 ? "Blood" : "Spy")
                 .Append("  ").Append(seconds / 60).Append(":")
-                .Append((seconds % 60).ToString("00"));
+                .Append((seconds % 60).ToString("00"))
+                .Append("  /  ").Append(order.kind == 0 ? "+" : "-").Append(order.rewardAmount);
             shown++;
         }
         activeMissionText.text = builder.ToString();
         if (Time.unscaledTime < noteUntil) noteText.text = note;
-        else if (availableHunters == 0 && availableSpies == 0)
-            noteText.text = "Need a free Hunter or Spy? Open SERVANTS to assign a role.";
+        else if (hunter == null && spy == null)
+            noteText.text = "No free Hunter or Spy. Reassign roles in SERVANTS, or wait.";
         else if (!string.IsNullOrEmpty(parkGame.State.lastNightOrderReport))
             noteText.text = "LAST RESULT: " + parkGame.State.lastNightOrderReport;
-        else noteText.text = "Orders run during hunts and finish after reopening the game.";
+        else noteText.text = "Select a servant. Missions continue while hunting or offline.";
     }
 
     private void BuildUI()
     {
-        // Small, discoverable trigger on the scenery; no always-open sidebar.
+        // An unobtrusive scene trigger — nothing covers the artwork by default.
         deskButton = ButtonAt(castleRoot, "Night Orders Desk", "NIGHT ORDERS",
             1075f, 916f, 280f, 52f, TogglePinnedPanel, InkFaint);
         deskCaption = deskButton.GetComponentInChildren<TMP_Text>();
@@ -338,7 +413,7 @@ public sealed class MourneveilNightOrders : MonoBehaviour
         triggerHover.enter = () => { overDesk = true; closeAt = -1f; PreviewPanel(); };
         triggerHover.exit = () => { overDesk = false; ScheduleClose(); };
 
-        drawer = RectAt(castleRoot, "Night Orders Drawer", 1965f, 237f, 548f, 584f);
+        drawer = RectAt(castleRoot, "Night Orders Drawer", 1965f, 218f, 548f, 650f);
         Image bg = drawer.gameObject.AddComponent<Image>();
         bg.color = Ink;
         bg.raycastTarget = true;
@@ -352,37 +427,47 @@ public sealed class MourneveilNightOrders : MonoBehaviour
 
         Label(drawer, "Order Title", "ORDERS OF THE NIGHT", 26, Gold,
             TextAlignmentOptions.Left, 22f, 19f, 450f, 40f);
-        Label(drawer, "Order Explanation", "Assign available vampires. Each servant can carry one order.",
-            17, Muted, TextAlignmentOptions.Left, 22f, 66f, 496f, 57f);
+        Label(drawer, "Order Explanation", "Choose a servant. Their traits improve the reward.",
+            17, Muted, TextAlignmentOptions.Left, 22f, 67f, 492f, 44f);
         ButtonAt(drawer, "Close Orders", "X", 486f, 21f, 42f, 39f, HidePanel, Burgundy);
 
         Label(drawer, "Hunter Section", "BLOOD EXPEDITION   /   " +
-            Mathf.CeilToInt(hunterDurationSeconds / 60f) + " MIN\nA Hunter returns with extra Blood.",
-            18, Gold, TextAlignmentOptions.Left, 24f, 130f, 498f, 65f);
-        hunterButton = ButtonAt(drawer, "Send Hunter", "SEND HUNTER", 22f, 208f,
-            504f, 53f, () => Dispatch(0), Burgundy);
+            Mathf.CeilToInt(hunterDurationSeconds / 60f) + " MIN  /  STR + STE",
+            18, Gold, TextAlignmentOptions.Left, 22f, 122f, 495f, 43f);
+        hunterPrevButton = ButtonAt(drawer, "Previous Hunter", "PREV", 22f, 166f,
+            58f, 43f, () => CycleServant(ParkFollowerRole.Hunter, -1), InkFaint);
+        hunterChoiceCaption = Label(drawer, "Selected Hunter", "", 15, Gold,
+            TextAlignmentOptions.Center, 85f, 166f, 378f, 43f);
+        hunterNextButton = ButtonAt(drawer, "Next Hunter", "NEXT", 468f, 166f,
+            58f, 43f, () => CycleServant(ParkFollowerRole.Hunter, +1), InkFaint);
+        hunterButton = ButtonAt(drawer, "Send Selected Hunter", "SEND HUNTER", 22f, 219f,
+            504f, 49f, () => Dispatch(0), Burgundy);
         hunterCaption = hunterButton.GetComponentInChildren<TMP_Text>();
 
         Label(drawer, "Spy Section", "SILENT NETWORK   /   " +
-            Mathf.CeilToInt(spyDurationSeconds / 60f) + " MIN\nA Spy reduces the dynasty's Suspicion.",
-            18, Gold, TextAlignmentOptions.Left, 24f, 276f, 498f, 65f);
-        spyButton = ButtonAt(drawer, "Send Spy", "SEND SPY", 22f, 351f,
-            504f, 53f, () => Dispatch(1), Burgundy);
+            Mathf.CeilToInt(spyDurationSeconds / 60f) + " MIN  /  STE + INT",
+            18, Gold, TextAlignmentOptions.Left, 22f, 284f, 495f, 43f);
+        spyPrevButton = ButtonAt(drawer, "Previous Spy", "PREV", 22f, 327f,
+            58f, 43f, () => CycleServant(ParkFollowerRole.Spy, -1), InkFaint);
+        spyChoiceCaption = Label(drawer, "Selected Spy", "", 15, Gold,
+            TextAlignmentOptions.Center, 85f, 327f, 378f, 43f);
+        spyNextButton = ButtonAt(drawer, "Next Spy", "NEXT", 468f, 327f,
+            58f, 43f, () => CycleServant(ParkFollowerRole.Spy, +1), InkFaint);
+        spyButton = ButtonAt(drawer, "Send Selected Spy", "SEND SPY", 22f, 380f,
+            504f, 49f, () => Dispatch(1), Burgundy);
         spyCaption = spyButton.GetComponentInChildren<TMP_Text>();
 
-        activeMissionText = Label(drawer, "Active Night Orders", "", 17, Gold,
-            TextAlignmentOptions.Left, 24f, 419f, 496f, 109f);
+        activeMissionText = Label(drawer, "Active Night Orders", "", 16, Gold,
+            TextAlignmentOptions.Left, 24f, 448f, 496f, 114f);
         noteText = Label(drawer, "Night Order Hint", "", 15, Muted,
-            TextAlignmentOptions.Left, 24f, 538f, 495f, 40f);
+            TextAlignmentOptions.Left, 24f, 579f, 495f, 56f);
 
-        // Clicking the scenery closes an unneeded pinned drawer, as elsewhere in Castle Hub.
         Transform castleArtwork = castleRoot.Find("Castle Scene Artwork");
         if (castleArtwork != null)
         {
             Button artworkButton = castleArtwork.GetComponent<Button>();
             if (artworkButton != null) artworkButton.onClick.AddListener(HidePanel);
         }
-        // The library creates its own full screen root and stays above this UI.
         deskButton.gameObject.SetActive(false);
     }
 
