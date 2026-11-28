@@ -34,6 +34,7 @@ public class ParkFollower
     public int willpower;
     public int fear;
     public int strength;
+    public int nightOrderExperience = 0; // v1.4; 0 in older saves.
     public ParkFollowerRole role = ParkFollowerRole.Hunter;
 }
 
