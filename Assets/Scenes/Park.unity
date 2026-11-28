@@ -137,6 +137,7 @@ GameObject:
   - component: {fileID: 400897005}
   - component: {fileID: 400897006}
   - component: {fileID: 400897007}
+  - component: {fileID: 400897008}
   m_Layer: 0
   m_Name: _ParkSystems
   m_TagString: Untagged
@@ -463,8 +464,30 @@ MonoBehaviour:
   spyDurationSeconds: 240
   bloodReward: 60
   suspicionReduction: 15
+  hunterExperiencePerOrder: 30
+  spyExperiencePerOrder: 35
+  riskyWhisperBonusExperience: 10
+  whisperEventChance: 0.65
+  whisperChoiceWindowSeconds: 60
   hoverCloseDelay: 0.65
   drawerSlideSpeed: 1650
+--- !u!114 &400897008
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 400896997}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c8ce47d7f8ebfae47a70d6dcbb10dfeb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MourneveilDynastyRoster
+  parkGame: {fileID: 0}
+  studentPortrait: {fileID: -3579777488231295888, guid: 15f7e06c07d057a4fb44859cabe8e25d, type: 3}
+  guardPortrait: {fileID: 3563491476482693092, guid: 72e9745a2b67be34cb6146ab9d87dde4, type: 3}
+  wandererPortrait: {fileID: -7613933483152721695, guid: 7becd7e94c1c29c47b5bbd13b99f1847, type: 3}
+  refreshInterval: 0.25
 --- !u!1 &449742616
 GameObject:
   m_ObjectHideFlags: 0
