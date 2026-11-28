@@ -6,6 +6,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
+// v1.4 — The Vampire's Legacy: automatic XP, visible levels and rank rewards.
 // v1.3 — Whispers in the Dark: optional timed events on stat-based Night Orders.
 // Attached to _ParkSystems, alongside MourneveilParkGame and MourneveilCastleHub.
 // No new save file. Missions live in ParkProgress.nightOrders, stored in the same JSON.
@@ -15,6 +16,7 @@ public sealed class MourneveilNightOrder
     public int followerId;
     public int kind;             // 0 = Blood Expedition, 1 = Silent Network.
     public int rewardAmount;     // Snapshot at dispatch; changing Inspector values is safe.
+    public int experienceReward; // v1.4 XP snapshot; zero in older saves (use default by kind).
     public long finishUtcTicks;  // UTC so the timer can finish while the game is closed.
 
     // v1.3. JsonUtility leaves these fields at zero in old saves, meaning NO EVENT.
@@ -36,6 +38,11 @@ public sealed class MourneveilNightOrders : MonoBehaviour
     [SerializeField, Min(1)] private int bloodReward = 60;
     [SerializeField, Min(1)] private int suspicionReduction = 15;
 
+    [Header("The Vampire's Legacy (v1.4)")]
+    [SerializeField, Min(1)] private int hunterExperiencePerOrder = 30;
+    [SerializeField, Min(1)] private int spyExperiencePerOrder = 35;
+    [SerializeField, Min(0)] private int riskyWhisperBonusExperience = 10;
+
     [Header("Whispers in the Dark (v1.3)")]
     [SerializeField, Range(0f, 1f)] private float whisperEventChance = 0.65f;
     [SerializeField, Range(20f, 90f)] private float whisperChoiceWindowSeconds = 60f;
@@ -49,6 +56,10 @@ public sealed class MourneveilNightOrders : MonoBehaviour
     private static readonly Color Burgundy = new Color(0.42f, 0.12f, 0.22f, 0.96f);
     private static readonly Color Gold = new Color(0.94f, 0.83f, 0.76f, 1f);
     private static readonly Color Muted = new Color(0.77f, 0.63f, 0.66f, 1f);
+    // XP needed to REACH levels 1, 2, 3, 4 and 5.
+    // This is a soft progression loop: levels are calculated, never separately saved.
+    private static readonly int[] LegacyThresholds = { 0, 60, 150, 280, 450 };
+    private const int LegacyMaxLevel = 5;
 
     private RectTransform castleRoot;
     private RectTransform drawer;
@@ -223,6 +234,81 @@ public sealed class MourneveilNightOrders : MonoBehaviour
         RefreshUI();
     }
 
+    // Each follower stores their total XP in ParkFollower.nightOrderExperience.
+    // Existing saves default to zero XP; their identity and stats remain intact.
+    private static int GetLegacyLevel(ParkFollower follower)
+    {
+        if (follower == null) return 1;
+        int xp = Mathf.Max(0, follower.nightOrderExperience);
+        int result = 1;
+        for (int i = 1; i < LegacyThresholds.Length; i++)
+        {
+            if (xp < LegacyThresholds[i]) break;
+            result = i + 1;
+        }
+        return result;
+    }
+
+    private static string LegacyProgress(ParkFollower follower)
+    {
+        if (follower == null) return "LV 1";
+        int level = GetLegacyLevel(follower);
+        int xp = Mathf.Clamp(follower.nightOrderExperience, 0, LegacyThresholds[LegacyMaxLevel - 1]);
+        if (level >= LegacyMaxLevel) return "LV 5  /  XP MAX";
+        return "LV " + level + "  /  XP " + xp + "/" + LegacyThresholds[level];
+    }
+
+    // Mission rewards grow with experience, in addition to the existing stat bonuses.
+    // The value is calculated once at dispatch and frozen in rewardAmount.
+    private static int LegacyMissionBonus(int kind, ParkFollower follower)
+    {
+        int extraLevels = GetLegacyLevel(follower) - 1;
+        return kind == 0 ? extraLevels * 5 : extraLevels * 2;
+    }
+
+    // One finished order = one XP award. Called BEFORE removing the order,
+    // then both changes are saved together by CommitNightOrderChange.
+    // This prevents double XP after reopening an old save.
+    private string AwardLegacyExperience(MourneveilNightOrder order)
+    {
+        ParkFollower follower = parkGame.GetFollower(order.followerId);
+        if (follower == null) return ""; // A removed follower cannot earn XP.
+
+        int previousLevel = GetLegacyLevel(follower);
+        int xp = order.experienceReward > 0 ? order.experienceReward :
+            (order.kind == 0 ? hunterExperiencePerOrder : spyExperiencePerOrder);
+        if (order.whisperEventKind != 0 && order.whisperDecision == 2)
+            xp += riskyWhisperBonusExperience;
+        xp = Mathf.Max(0, xp);
+        long totalXp = (long)Mathf.Max(0, follower.nightOrderExperience) + xp;
+        follower.nightOrderExperience = (int)Math.Min(totalXp,
+            (long)LegacyThresholds[LegacyMaxLevel - 1]);
+
+        int newLevel = GetLegacyLevel(follower);
+        if (newLevel == previousLevel) return "";
+
+        // The small stat increase is permanent and uses the ORIGINAL mission kind,
+        // even if the player changes the servant's current role during the order.
+        for (int level = previousLevel + 1; level <= newLevel; level++)
+        {
+            if (order.kind == 0)
+            {
+                follower.strength = Mathf.Clamp(follower.strength + 3, 0, 100);
+                follower.stealth = Mathf.Clamp(follower.stealth + 2, 0, 100);
+            }
+            else
+            {
+                follower.stealth = Mathf.Clamp(follower.stealth + 3, 0, 100);
+                follower.intelligence = Mathf.Clamp(follower.intelligence + 2, 0, 100);
+            }
+        }
+        string name = string.IsNullOrEmpty(follower.title)
+            ? "Vampire #" + follower.id : follower.title;
+        string report = name + " reached LV " + newLevel + "!";
+        Debug.Log("[Mourneveil Legacy] " + report);
+        return report;
+    }
+
     // Preview and actual reward deliberately use the same calculation.
     // Stats are clamped because older saves may contain unusual values.
     private int CalculateReward(int kind, ParkFollower ally)
@@ -232,8 +318,8 @@ public sealed class MourneveilNightOrders : MonoBehaviour
         int stealth = Mathf.Clamp(ally.stealth, 0, 100);
         int intelligence = Mathf.Clamp(ally.intelligence, 0, 100);
         return kind == 0
-            ? bloodReward + (strength + stealth) / 10
-            : suspicionReduction + (stealth + intelligence) / 25;
+            ? bloodReward + (strength + stealth) / 10 + LegacyMissionBonus(kind, ally)
+            : suspicionReduction + (stealth + intelligence) / 25 + LegacyMissionBonus(kind, ally);
     }
 
     private void Dispatch(int kind)
@@ -272,6 +358,7 @@ public sealed class MourneveilNightOrders : MonoBehaviour
             followerId = ally.id,
             kind = kind,
             rewardAmount = reward,
+            experienceReward = kind == 0 ? hunterExperiencePerOrder : spyExperiencePerOrder,
             finishUtcTicks = ticks,
             whisperEventKind = eventKind,
             whisperReadyUtcTicks = eventKind == 0 ? 0L : readyTicks,
@@ -297,6 +384,7 @@ public sealed class MourneveilNightOrders : MonoBehaviour
         int bloodDeltaTotal = 0;
         int suspicionDeltaTotal = 0;
         int finished = 0;
+        List<string> levelUps = new List<string>();
         for (int i = orders.Count - 1; i >= 0; i--)
         {
             MourneveilNightOrder order = orders[i];
@@ -328,6 +416,8 @@ public sealed class MourneveilNightOrders : MonoBehaviour
                 parkGame.State.suspicion + extraSuspicion, 0f, 100f);
             bloodDeltaTotal += Mathf.RoundToInt(parkGame.State.blood - oldBlood);
             suspicionDeltaTotal += Mathf.RoundToInt(parkGame.State.suspicion - oldSuspicion);
+            string levelUp = AwardLegacyExperience(order);
+            if (!string.IsNullOrEmpty(levelUp)) levelUps.Add(levelUp);
             orders.RemoveAt(i);
             finished++;
         }
@@ -336,6 +426,8 @@ public sealed class MourneveilNightOrders : MonoBehaviour
             string message = finished + " night order" + (finished == 1 ? "" : "s") +
                 " completed. Blood " + Signed(bloodDeltaTotal) +
                 "; Suspicion " + Signed(suspicionDeltaTotal) + ".";
+            if (levelUps.Count > 0)
+                message += " LEVEL UP: " + string.Join(" ", levelUps.ToArray());
             parkGame.State.lastNightOrderReport = message;
             parkGame.CommitNightOrderChange(message);
             ShowNote(message);
@@ -526,15 +618,19 @@ public sealed class MourneveilNightOrders : MonoBehaviour
         hunterChoiceCaption.text = hunter == null
             ? "NO FREE HUNTER  /  ASSIGN ONE IN SERVANTS"
             : (string.IsNullOrEmpty(hunter.title) ? "Vampire #" + hunter.id : hunter.title) +
-              "  /  STR " + hunter.strength + "   STE " + hunter.stealth;
+              "  /  " + LegacyProgress(hunter) + "\nSTR " + hunter.strength +
+              "   STE " + hunter.stealth;
         spyChoiceCaption.text = spy == null
             ? "NO FREE SPY  /  ASSIGN ONE IN SERVANTS"
             : (string.IsNullOrEmpty(spy.title) ? "Vampire #" + spy.id : spy.title) +
-              "  /  STE " + spy.stealth + "   INT " + spy.intelligence;
+              "  /  " + LegacyProgress(spy) + "\nSTE " + spy.stealth +
+              "   INT " + spy.intelligence;
         hunterCaption.text = hunter == null ? "SEND HUNTER"
-            : "SEND SELECTED HUNTER   /   +" + CalculateReward(0, hunter) + " BLOOD";
+            : "SEND HUNTER   /   +" + CalculateReward(0, hunter) + " BLOOD   +" +
+              hunterExperiencePerOrder + " XP";
         spyCaption.text = spy == null ? "SEND SPY"
-            : "SEND SELECTED SPY   /   -" + CalculateReward(1, spy) + " SUSPICION";
+            : "SEND SPY   /   -" + CalculateReward(1, spy) + " SUSPICION   +" +
+              spyExperiencePerOrder + " XP";
 
         bool canSend = parkGame.State.currentHuman == null;
         hunterButton.interactable = hunter != null && canSend;
@@ -557,6 +653,7 @@ public sealed class MourneveilNightOrders : MonoBehaviour
             long leftTicks = Math.Max(0L, order.finishUtcTicks - DateTime.UtcNow.Ticks);
             int seconds = (int)Math.Ceiling(leftTicks / (double)TimeSpan.TicksPerSecond);
             builder.Append("\n").Append(name).Append("  /  ")
+                .Append(ally == null ? "" : "LV " + GetLegacyLevel(ally) + "  /  ")
                 .Append(order.kind == 0 ? "Blood" : "Spy")
                 .Append("  ").Append(seconds / 60).Append(":")
                 .Append((seconds % 60).ToString("00"))
@@ -617,7 +714,7 @@ public sealed class MourneveilNightOrders : MonoBehaviour
 
         Label(drawer, "Order Title", "ORDERS OF THE NIGHT", 26, Gold,
             TextAlignmentOptions.Left, 22f, 19f, 450f, 40f);
-        Label(drawer, "Order Explanation", "Choose a servant. Their traits improve the reward.",
+        Label(drawer, "Order Explanation", "Choose a servant. Missions give XP and improve future rewards.",
             17, Muted, TextAlignmentOptions.Left, 22f, 67f, 492f, 44f);
         ButtonAt(drawer, "Close Orders", "X", 486f, 21f, 42f, 39f, HidePanel, Burgundy);
 
@@ -626,7 +723,7 @@ public sealed class MourneveilNightOrders : MonoBehaviour
             18, Gold, TextAlignmentOptions.Left, 22f, 122f, 495f, 43f);
         hunterPrevButton = ButtonAt(drawer, "Previous Hunter", "PREV", 22f, 166f,
             58f, 43f, () => CycleServant(ParkFollowerRole.Hunter, -1), InkFaint);
-        hunterChoiceCaption = Label(drawer, "Selected Hunter", "", 15, Gold,
+        hunterChoiceCaption = Label(drawer, "Selected Hunter", "", 13, Gold,
             TextAlignmentOptions.Center, 85f, 166f, 378f, 43f);
         hunterNextButton = ButtonAt(drawer, "Next Hunter", "NEXT", 468f, 166f,
             58f, 43f, () => CycleServant(ParkFollowerRole.Hunter, +1), InkFaint);
@@ -639,7 +736,7 @@ public sealed class MourneveilNightOrders : MonoBehaviour
             18, Gold, TextAlignmentOptions.Left, 22f, 284f, 495f, 43f);
         spyPrevButton = ButtonAt(drawer, "Previous Spy", "PREV", 22f, 327f,
             58f, 43f, () => CycleServant(ParkFollowerRole.Spy, -1), InkFaint);
-        spyChoiceCaption = Label(drawer, "Selected Spy", "", 15, Gold,
+        spyChoiceCaption = Label(drawer, "Selected Spy", "", 13, Gold,
             TextAlignmentOptions.Center, 85f, 327f, 378f, 43f);
         spyNextButton = ButtonAt(drawer, "Next Spy", "NEXT", 468f, 327f,
             58f, 43f, () => CycleServant(ParkFollowerRole.Spy, +1), InkFaint);
