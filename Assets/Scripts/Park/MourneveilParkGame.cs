@@ -35,6 +35,7 @@ public class ParkFollower
     public int fear;
     public int strength;
     public int nightOrderExperience = 0; // v1.4; 0 in older saves.
+    public int bloodlineTalent = 0; // v1.4b: 0 none; 1/2 Hunter; 3/4 Spy.
     public ParkFollowerRole role = ParkFollowerRole.Hunter;
 }
 
