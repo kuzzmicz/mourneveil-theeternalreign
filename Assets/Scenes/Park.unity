@@ -136,6 +136,7 @@ GameObject:
   - component: {fileID: 400897004}
   - component: {fileID: 400897005}
   - component: {fileID: 400897006}
+  - component: {fileID: 400897007}
   m_Layer: 0
   m_Name: _ParkSystems
   m_TagString: Untagged
@@ -417,6 +418,9 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MourneveilCastleResidents
   parkGame: {fileID: 0}
+  studentVampireSprite: {fileID: 21300000, guid: 9e65f0f0052a2d347932edb32aa488d4, type: 3}
+  guardVampireSprite: {fileID: 21300000, guid: 0ba6b498238f97a49995edcf90288681, type: 3}
+  wandererVampireSprite: {fileID: 21300000, guid: bc881fae06fd52d42ae83c1a34049b28, type: 3}
   appearanceSprites:
   - {fileID: 21300000, guid: bc881fae06fd52d42ae83c1a34049b28, type: 3}
   - {fileID: 21300000, guid: 9e65f0f0052a2d347932edb32aa488d4, type: 3}
@@ -442,6 +446,25 @@ MonoBehaviour:
   libraryBackground: {fileID: -308067434007546919, guid: 4fab8122e2739de46a2e98091fbaec3a, type: 3}
   hoverCloseDelay: 0.55
   slideSpeed: 1550
+--- !u!114 &400897007
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 400896997}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 290834d8584ed7e49890117ec92a187c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MourneveilNightOrders
+  parkGame: {fileID: 0}
+  hunterDurationSeconds: 180
+  spyDurationSeconds: 240
+  bloodReward: 60
+  suspicionReduction: 15
+  hoverCloseDelay: 0.65
+  drawerSlideSpeed: 1650
 --- !u!1 &449742616
 GameObject:
   m_ObjectHideFlags: 0

@@ -6,7 +6,7 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
-// Mourneveil v1.0d — The Living Hall.
+// Mourneveil v1.0e — The Living Hall: original-human sprite mapping fix.
 // A SAFE additive component. Displays real saved vampire servants inside the Castle
 // without altering ParkGame, CastleHub, CastleRestoration, saves or the economy.
 // Attach to _ParkSystems alongside the existing three components.
@@ -16,9 +16,20 @@ public sealed class MourneveilCastleResidents : MonoBehaviour
     [Header("Existing game state")]
     [SerializeField] private MourneveilParkGame parkGame;
 
-    [Header("Optional 96x144 art — appearances 0, 1, 2")]
-    [Tooltip("Assign student_walk_L_00, wanderer_walk_L_00 and guard_walk_L_00 (or your own vampire sprites). Empty slots display transparent pixel-art silhouettes.")]
-    [SerializeField] private Sprite[] appearanceSprites = new Sprite[3];
+    // v1.0e: match the ORIGINAL human archetype saved by ParkGame (not recruitment order
+    // and not the current vampire job). Separate named fields prevent mixing Guard/Wanderer.
+    [Header("Original passerby appearance — assign all three")]
+    [Tooltip("Original passerby type 0. Example: student_walk_L_00")]
+    [SerializeField] private Sprite studentVampireSprite;
+    [Tooltip("Original passerby type 1. Example: guard_walk_L_00")]
+    [SerializeField] private Sprite guardVampireSprite;
+    [Tooltip("Original passerby type 2. Example: wanderer_walk_L_00")]
+    [SerializeField] private Sprite wandererVampireSprite;
+
+    // Keep old serialized Inspector data so changing the component never removes it
+    // from a scene. This array is NOT used: the old tooltip listed types in the
+    // wrong order, and the old fallback reused the first available sprite.
+    [HideInInspector, SerializeField] private Sprite[] appearanceSprites = new Sprite[3];
 
     [Header("Hall presentation")]
     [SerializeField, Range(1, 4)] private int maxVisibleResidents = 4;
@@ -276,7 +287,10 @@ public sealed class MourneveilCastleResidents : MonoBehaviour
                 slot.hovered = false;
             }
 
-            Sprite art = FindAppearanceSprite(ally.appearanceIndex);
+            // The original source type travels with the follower in the save.
+            // e.g. a Guard turned FIRST must still display the Guard sprite.
+            int sourceType = ResolveOriginalAppearance(ally);
+            Sprite art = FindAppearanceSprite(sourceType);
             slot.portrait.sprite = art != null ? art : fallbackSprite;
             // Tint ONLY the generated fallback, never change the user's pixel art.
             slot.portrait.color = art != null ? Color.white : FallbackTint(ally.role);
@@ -285,15 +299,69 @@ public sealed class MourneveilCastleResidents : MonoBehaviour
         }
     }
 
-    private Sprite FindAppearanceSprite(int appearanceIndex)
+    // ParkGame human types: 0 = Student, 1 = Guard, 2 = Wanderer.
+    // Never use list position (followers[i]) or current job (Hunter/Spy/...) for art.
+    private Sprite FindAppearanceSprite(int sourceType)
     {
-        if (appearanceSprites == null || appearanceSprites.Length == 0) return null;
-        int n = (appearanceIndex % appearanceSprites.Length + appearanceSprites.Length) % appearanceSprites.Length;
-        if (appearanceSprites[n] != null) return appearanceSprites[n];
-        // If only one slot was assigned, use it for all appearances.
-        for (int i = 0; i < appearanceSprites.Length; i++)
-            if (appearanceSprites[i] != null) return appearanceSprites[i];
-        return null;
+        switch (sourceType)
+        {
+            case 0: return studentVampireSprite;
+            case 1: return guardVampireSprite;
+            case 2: return wandererVampireSprite;
+            default: return null;
+        }
+        // Missing sprite intentionally displays a silhouette, NOT another NPC type.
+    }
+
+    // Compatibility aid for the very oldest saves: older followers may have an
+    // appearanceIndex of zero because that field did not previously exist.
+    // Only infer a type when the original generated title is unambiguous.
+    // Do not change saved data or invent an appearance for unknown names.
+    private static int ResolveOriginalAppearance(ParkFollower follower)
+    {
+        if (follower == null) return 0;
+        if (follower.appearanceIndex == 1 || follower.appearanceIndex == 2)
+            return follower.appearanceIndex;
+        if (follower.appearanceIndex != 0) return 0;
+
+        string title = follower.title ?? string.Empty;
+        if (ContainsIgnoreCase(title, "A security guard") ||
+            ContainsIgnoreCase(title, "A lost traveller"))
+            return 1;
+        if (ContainsIgnoreCase(title, "A lone walker") ||
+            ContainsIgnoreCase(title, "A late-night runner") ||
+            ContainsIgnoreCase(title, "A solitary musician"))
+            return 2;
+        return 0;
+    }
+
+    private static bool ContainsIgnoreCase(string value, string phrase)
+    {
+        return value.IndexOf(phrase, StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    // Use this in the Inspector's component context menu when debugging existing
+    // saves: the output includes the follower id, original type and sprite name.
+    [ContextMenu("DEV: Log resident appearances")]
+    private void LogResidentAppearances()
+    {
+        if (parkGame == null) parkGame = GetComponent<MourneveilParkGame>();
+        if (parkGame == null || parkGame.State == null || parkGame.State.followers == null)
+        {
+            Debug.LogWarning("[Mourneveil Residents] No saved followers found.");
+            return;
+        }
+        foreach (ParkFollower follower in parkGame.State.followers)
+        {
+            if (follower == null) continue;
+            int source = ResolveOriginalAppearance(follower);
+            string archetype = source == 0 ? "Student" : source == 1 ? "Guard" : "Wanderer";
+            Sprite sprite = FindAppearanceSprite(source);
+            Debug.Log("[Mourneveil Residents] #" + follower.id + " " + follower.title +
+                " | original=" + archetype + " (saved=" + follower.appearanceIndex + ")" +
+                " | role=" + follower.role +
+                " | sprite=" + (sprite != null ? sprite.name : "MISSING — silhouette"));
+        }
     }
 
     private static string SanitizeTitle(string name)

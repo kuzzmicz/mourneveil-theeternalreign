@@ -47,6 +47,8 @@ public class ParkProgress
     public float suspicion = 0f;
     public int supplyNetworkLevel = 0;
     public int libraryResearchMask = 0; // 1=Ledger, 2=Veil, 4=Vitae
+    public List<MourneveilNightOrder> nightOrders = new List<MourneveilNightOrder>();
+    public string lastNightOrderReport = "";
     public int encountersResolved = 0;
     public ParkHuman currentHuman;
     // v0.4: persisted with the active encounter; old v1 saves default to false.
@@ -492,6 +494,13 @@ public class MourneveilParkGame : MonoBehaviour
         state.suspicion = Mathf.Max(0f, state.suspicion - 25f);
         layLowCooldownRemaining = 12f; // Session-only cooldown; not a save mechanic.
         state.lastMessage = "You disappear into the fog. Hunters lose track of the trail (-25 Suspicion).";
+        CommitChange();
+    }
+
+    // Castle v1.2: save a completed or newly started Night Order in the SAME save.
+    public void CommitNightOrderChange(string message)
+    {
+        if (!string.IsNullOrEmpty(message)) state.lastMessage = message;
         CommitChange();
     }
 
