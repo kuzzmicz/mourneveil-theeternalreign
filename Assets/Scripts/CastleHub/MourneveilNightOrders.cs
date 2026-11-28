@@ -6,7 +6,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-// v1.2b — Orders of the Night: choose a specific servant, with stat-based rewards.
+// v1.3 — Whispers in the Dark: optional timed events on stat-based Night Orders.
 // Attached to _ParkSystems, alongside MourneveilParkGame and MourneveilCastleHub.
 // No new save file. Missions live in ParkProgress.nightOrders, stored in the same JSON.
 [Serializable]
@@ -16,6 +16,12 @@ public sealed class MourneveilNightOrder
     public int kind;             // 0 = Blood Expedition, 1 = Silent Network.
     public int rewardAmount;     // Snapshot at dispatch; changing Inspector values is safe.
     public long finishUtcTicks;  // UTC so the timer can finish while the game is closed.
+
+    // v1.3. JsonUtility leaves these fields at zero in old saves, meaning NO EVENT.
+    public int whisperEventKind; // 0 none; 1-2 Hunter; 3-4 Spy.
+    public long whisperReadyUtcTicks;
+    public long whisperDeadlineUtcTicks;
+    public int whisperDecision;  // 0 pending, 1 cautious, 2 risk.
 }
 
 [DisallowMultipleComponent]
@@ -29,6 +35,10 @@ public sealed class MourneveilNightOrders : MonoBehaviour
     [SerializeField, Min(10f)] private float spyDurationSeconds = 240f;
     [SerializeField, Min(1)] private int bloodReward = 60;
     [SerializeField, Min(1)] private int suspicionReduction = 15;
+
+    [Header("Whispers in the Dark (v1.3)")]
+    [SerializeField, Range(0f, 1f)] private float whisperEventChance = 0.65f;
+    [SerializeField, Range(20f, 90f)] private float whisperChoiceWindowSeconds = 60f;
 
     [Header("UI — hover to preview, click to pin")]
     [SerializeField, Range(0.25f, 1.5f)] private float hoverCloseDelay = 0.65f;
@@ -60,6 +70,15 @@ public sealed class MourneveilNightOrders : MonoBehaviour
     private TMP_Text activeMissionText;
     private TMP_Text noteText;
     private MourneveilForgottenLibrary library;
+    private GameObject whisperCard;
+    private TMP_Text whisperTitle;
+    private TMP_Text whisperBody;
+    private TMP_Text whisperCautiousLabel;
+    private TMP_Text whisperRiskLabel;
+    private TMP_Text whisperTimeLeft;
+    private Button whisperCautiousButton;
+    private Button whisperRiskButton;
+    private MourneveilNightOrder displayedWhisper;
 
     private bool ready;
     private bool visible;
@@ -239,13 +258,25 @@ public sealed class MourneveilNightOrders : MonoBehaviour
         // Inspector settings later won't change the reward of an active mission.
         int reward = CalculateReward(kind, ally);
         double duration = kind == 0 ? hunterDurationSeconds : spyDurationSeconds;
-        long ticks = DateTime.UtcNow.Ticks + (long)(duration * TimeSpan.TicksPerSecond);
+        long startUtcTicks = DateTime.UtcNow.Ticks;
+        long ticks = startUtcTicks + (long)(duration * TimeSpan.TicksPerSecond);
+        int eventKind = 0;
+        if (UnityEngine.Random.value < whisperEventChance)
+            eventKind = kind == 0 ? (UnityEngine.Random.value < 0.5f ? 1 : 2)
+                                  : (UnityEngine.Random.value < 0.5f ? 3 : 4);
+        long readyTicks = startUtcTicks + (long)(duration * 0.40 * TimeSpan.TicksPerSecond);
+        long deadlineTicks = Math.Min(ticks, readyTicks +
+            (long)(whisperChoiceWindowSeconds * TimeSpan.TicksPerSecond));
         EnsureOrderList().Add(new MourneveilNightOrder
         {
             followerId = ally.id,
             kind = kind,
             rewardAmount = reward,
-            finishUtcTicks = ticks
+            finishUtcTicks = ticks,
+            whisperEventKind = eventKind,
+            whisperReadyUtcTicks = eventKind == 0 ? 0L : readyTicks,
+            whisperDeadlineUtcTicks = eventKind == 0 ? 0L : deadlineTicks,
+            whisperDecision = 0
         });
         string name = string.IsNullOrEmpty(ally.title) ? "A vampire" : ally.title;
         string mission = kind == 0 ? "Blood Expedition" : "Silent Network";
@@ -256,47 +287,183 @@ public sealed class MourneveilNightOrders : MonoBehaviour
         RefreshUI();
     }
 
+    // Whispers are OPTIONAL. A missed window (including an offline one) picks
+    // the cautious choice. This never pauses the timer or blocks progress.
     private void ProcessCompletedMissions()
     {
         List<MourneveilNightOrder> orders = EnsureOrderList();
         long now = DateTime.UtcNow.Ticks;
-        int bloodGained = 0;
-        int suspicionRemoved = 0;
+        bool autoResolved = false;
+        int bloodDeltaTotal = 0;
+        int suspicionDeltaTotal = 0;
         int finished = 0;
         for (int i = orders.Count - 1; i >= 0; i--)
         {
             MourneveilNightOrder order = orders[i];
-            if (order == null) { orders.RemoveAt(i); continue; }
+            if (order == null) { orders.RemoveAt(i); autoResolved = true; continue; }
+
+            // A legacy v1.2 or v1.2b order has eventKind == 0 and works unchanged.
+            if (order.whisperEventKind != 0 && order.whisperDecision == 0 &&
+                (now >= order.whisperDeadlineUtcTicks || now >= order.finishUtcTicks))
+            {
+                order.whisperDecision = 1;
+                autoResolved = true;
+            }
             if (order.finishUtcTicks > now) continue;
-            int reward = Mathf.Max(0, order.rewardAmount);
-            if (order.kind == 0)
-            {
-                parkGame.State.blood += reward;
-                bloodGained += reward;
-            }
+
+            int amount = Mathf.Max(0, order.rewardAmount);
+            int extraBlood = 0;
+            int extraSuspicion = 0;
+            GetWhisperModifiers(order, out extraBlood, out extraSuspicion);
+            float oldBlood = parkGame.State.blood;
+            float oldSuspicion = parkGame.State.suspicion;
+            if (order.kind == 0) parkGame.State.blood += amount;
             else if (order.kind == 1)
-            {
-                float before = parkGame.State.suspicion;
-                parkGame.State.suspicion = Mathf.Max(0f, before - reward);
-                suspicionRemoved += Mathf.RoundToInt(before - parkGame.State.suspicion);
-            }
+                parkGame.State.suspicion = Mathf.Max(0f, oldSuspicion - amount);
+
+            // Apply all effects ONCE, at mission completion, together with removing
+            // the order from the persistent list. No mid-mission double rewards.
+            parkGame.State.blood = Mathf.Max(0f, parkGame.State.blood + extraBlood);
+            parkGame.State.suspicion = Mathf.Clamp(
+                parkGame.State.suspicion + extraSuspicion, 0f, 100f);
+            bloodDeltaTotal += Mathf.RoundToInt(parkGame.State.blood - oldBlood);
+            suspicionDeltaTotal += Mathf.RoundToInt(parkGame.State.suspicion - oldSuspicion);
             orders.RemoveAt(i);
             finished++;
         }
-        if (finished == 0) return;
-        string message = finished + " night order" + (finished == 1 ? "" : "s") +
-            " completed. +" + bloodGained + " Blood; -" + suspicionRemoved + " Suspicion.";
-        // Persist the result separately from lastMessage: the Castle may overwrite
-        // lastMessage when SaveNow() is called while switching rooms.
-        parkGame.State.lastNightOrderReport = message;
-        // Saves the removed orders and the rewards together; no manual collecting.
+        if (finished > 0)
+        {
+            string message = finished + " night order" + (finished == 1 ? "" : "s") +
+                " completed. Blood " + Signed(bloodDeltaTotal) +
+                "; Suspicion " + Signed(suspicionDeltaTotal) + ".";
+            parkGame.State.lastNightOrderReport = message;
+            parkGame.CommitNightOrderChange(message);
+            ShowNote(message);
+            if (ready) RefreshUI();
+        }
+        else if (autoResolved)
+        {
+            // Persist cautious choices without touching current Blood / Suspicion.
+            parkGame.CommitNightOrderChange("");
+            if (ready) RefreshUI();
+        }
+    }
+
+    private static string Signed(int value)
+    {
+        return value > 0 ? "+" + value : value.ToString();
+    }
+
+    // Every event has a cautious (no extra effect) and a meaningful risky option.
+    private static void GetWhisperModifiers(MourneveilNightOrder order,
+        out int blood, out int suspicion)
+    {
+        blood = 0;
+        suspicion = 0;
+        if (order == null || order.whisperDecision != 2) return;
+        switch (order.whisperEventKind)
+        {
+            case 1: blood = 25; suspicion = 6; break;  // Sealed Carriage
+            case 2: blood = 18; suspicion = 8; break;  // Hunter Patrol
+            case 3: blood = -12; suspicion = -8; break; // Patrol Ledger
+            case 4: blood = 15; suspicion = 4; break;  // Rumour Broker
+        }
+    }
+
+    private static string WhisperTitleFor(int kind)
+    {
+        switch (kind)
+        {
+            case 1: return "THE SEALED CARRIAGE";
+            case 2: return "A LANTERN IN THE FOG";
+            case 3: return "THE PATROL LEDGER";
+            case 4: return "THE RUMOUR BROKER";
+            default: return "WHISPERS IN THE DARK";
+        }
+    }
+
+    private static string WhisperDescriptionFor(int kind)
+    {
+        switch (kind)
+        {
+            case 1: return "Your Hunter found an unguarded carriage with a blood cache.";
+            case 2: return "A patrol passes nearby. A richer haul lies beyond it.";
+            case 3: return "Your Spy can destroy records of the House, at a price.";
+            case 4: return "A broker offers payment for a dangerous secret.";
+            default: return "A whisper fades in the corridors.";
+        }
+    }
+
+    private static string WhisperRiskFor(int kind)
+    {
+        switch (kind)
+        {
+            case 1: return "SEARCH: +25 BLOOD / +6 SUSPICION";
+            case 2: return "PRESS ON: +18 BLOOD / +8 SUSPICION";
+            case 3: return "DESTROY: -12 BLOOD / -8 SUSPICION";
+            case 4: return "TRADE: +15 BLOOD / +4 SUSPICION";
+            default: return "TAKE THE RISK";
+        }
+    }
+
+    private MourneveilNightOrder GetAwaitingWhisper()
+    {
+        long now = DateTime.UtcNow.Ticks;
+        MourneveilNightOrder earliest = null;
+        foreach (MourneveilNightOrder order in EnsureOrderList())
+        {
+            if (order == null || order.whisperEventKind == 0 ||
+                order.whisperDecision != 0 || order.whisperReadyUtcTicks > now ||
+                order.whisperDeadlineUtcTicks <= now || order.finishUtcTicks <= now)
+                continue;
+            if (earliest == null || order.whisperDeadlineUtcTicks < earliest.whisperDeadlineUtcTicks)
+                earliest = order;
+        }
+        return earliest;
+    }
+
+    private void DecideWhisper(int decision)
+    {
+        ProcessCompletedMissions(); // Never accept an expired choice.
+        MourneveilNightOrder order = GetAwaitingWhisper();
+        if (order == null) { RefreshUI(); return; }
+        order.whisperDecision = decision;
+        ParkFollower servant = parkGame.GetFollower(order.followerId);
+        string name = servant == null ? "A servant" : servant.title;
+        string message = name + " chose " + (decision == 2 ? "a risky path" : "a cautious path") +
+            " during " + WhisperTitleFor(order.whisperEventKind) + ".";
+        // Save the CHOICE. Actual effects are applied only once at completion.
         parkGame.CommitNightOrderChange(message);
-        ShowNote(message);
-        if (ready) RefreshUI();
+        ShowNote(message + " Consequences apply when the mission ends.");
+        RefreshUI();
     }
 
 #if UNITY_EDITOR
-    // Test without waiting 3–4 real minutes. Affects ONLY active missions.
+    [ContextMenu("DEV: Trigger a Whispers event now")]
+    private void DevTriggerWhisper()
+    {
+        if (parkGame == null || parkGame.State == null) return;
+        ProcessCompletedMissions();
+        MourneveilNightOrder order = null;
+        foreach (MourneveilNightOrder item in EnsureOrderList())
+            if (item != null && item.finishUtcTicks > DateTime.UtcNow.Ticks)
+            { order = item; break; }
+        if (order == null)
+        {
+            Debug.LogWarning("[Mourneveil Whispers] Dispatch a Night Order first.");
+            return;
+        }
+        long now = DateTime.UtcNow.Ticks;
+        order.whisperEventKind = order.kind == 0 ? 1 : 3;
+        order.whisperReadyUtcTicks = now - TimeSpan.TicksPerSecond;
+        order.whisperDeadlineUtcTicks = Math.Min(order.finishUtcTicks,
+            now + 60L * TimeSpan.TicksPerSecond);
+        order.whisperDecision = 0;
+        parkGame.CommitNightOrderChange("");
+        ShowNote("A Whisper is waiting. Open NIGHT ORDERS to choose.");
+        RefreshUI();
+    }
+
     [ContextMenu("DEV: Finish active Night Orders now")]
     private void DebugCompleteOrders()
     {
@@ -351,7 +518,10 @@ public sealed class MourneveilNightOrders : MonoBehaviour
         int hunterCount = AvailableFollowers(ParkFollowerRole.Hunter).Count;
         int spyCount = AvailableFollowers(ParkFollowerRole.Spy).Count;
         int active = EnsureOrderList().Count;
-        deskCaption.text = active > 0 ? "NIGHT ORDERS  (" + active + " ACTIVE)" : "NIGHT ORDERS";
+        MourneveilNightOrder awaitingWhisper = GetAwaitingWhisper();
+        deskCaption.text = awaitingWhisper != null ? "NIGHT ORDERS  [EVENT]"
+            : (active > 0 ? "NIGHT ORDERS  (" + active + " ACTIVE)" : "NIGHT ORDERS");
+        RefreshWhisperCard(awaitingWhisper);
 
         hunterChoiceCaption.text = hunter == null
             ? "NO FREE HUNTER  /  ASSIGN ONE IN SERVANTS"
@@ -400,6 +570,26 @@ public sealed class MourneveilNightOrders : MonoBehaviour
         else if (!string.IsNullOrEmpty(parkGame.State.lastNightOrderReport))
             noteText.text = "LAST RESULT: " + parkGame.State.lastNightOrderReport;
         else noteText.text = "Select a servant. Missions continue while hunting or offline.";
+    }
+
+    private void RefreshWhisperCard(MourneveilNightOrder awaiting)
+    {
+        if (whisperCard == null) return;
+        displayedWhisper = awaiting;
+        whisperCard.SetActive(awaiting != null);
+        if (awaiting == null) return;
+        ParkFollower ally = parkGame.GetFollower(awaiting.followerId);
+        string name = ally == null ? "A servant" : ally.title;
+        whisperTitle.text = WhisperTitleFor(awaiting.whisperEventKind);
+        whisperBody.text = name + ": " + WhisperDescriptionFor(awaiting.whisperEventKind);
+        whisperCautiousLabel.text = "PLAY SAFE (NO EXTRA EFFECT)";
+        whisperRiskLabel.text = WhisperRiskFor(awaiting.whisperEventKind);
+        long left = Math.Max(0L, awaiting.whisperDeadlineUtcTicks - DateTime.UtcNow.Ticks);
+        int secondsLeft = (int)Math.Ceiling(left / (double)TimeSpan.TicksPerSecond);
+        whisperTimeLeft.text = "AUTO-SAFE IN " + (secondsLeft / 60) + ":" +
+            (secondsLeft % 60).ToString("00") + "  /  Ignoring this event is OK.";
+        whisperCautiousButton.interactable = true;
+        whisperRiskButton.interactable = true;
     }
 
     private void BuildUI()
@@ -461,6 +651,28 @@ public sealed class MourneveilNightOrders : MonoBehaviour
             TextAlignmentOptions.Left, 24f, 448f, 496f, 114f);
         noteText = Label(drawer, "Night Order Hint", "", 15, Muted,
             TextAlignmentOptions.Left, 24f, 579f, 495f, 56f);
+
+        // The Whispers card only appears inside the already-open drawer.
+        // It covers the lower mission summary only WHILE a real decision awaits.
+        RectTransform cardRect = RectAt(drawer, "Whispers Event Card", 14f, 438f, 520f, 201f);
+        Image cardBg = cardRect.gameObject.AddComponent<Image>();
+        cardBg.color = new Color(0.24f, 0.08f, 0.14f, 1f);
+        whisperCard = cardRect.gameObject;
+        whisperTitle = Label(cardRect, "Whisper Title", "", 19, Gold,
+            TextAlignmentOptions.Left, 12f, 8f, 492f, 30f);
+        whisperBody = Label(cardRect, "Whisper Description", "", 15, Muted,
+            TextAlignmentOptions.Left, 12f, 40f, 490f, 62f);
+        whisperCautiousButton = ButtonAt(cardRect, "Choose Cautious", "PLAY SAFE", 12f, 112f,
+            243f, 59f, () => DecideWhisper(1), InkFaint);
+        whisperCautiousLabel = whisperCautiousButton.GetComponentInChildren<TMP_Text>();
+        whisperCautiousLabel.fontSize = 13f;
+        whisperRiskButton = ButtonAt(cardRect, "Choose Risk", "TAKE THE RISK", 265f, 112f,
+            243f, 59f, () => DecideWhisper(2), Burgundy);
+        whisperRiskLabel = whisperRiskButton.GetComponentInChildren<TMP_Text>();
+        whisperRiskLabel.fontSize = 13f;
+        whisperTimeLeft = Label(cardRect, "Whisper Timeout Note", "",
+            12, Muted, TextAlignmentOptions.Center, 12f, 178f, 496f, 19f);
+        whisperCard.SetActive(false);
 
         Transform castleArtwork = castleRoot.Find("Castle Scene Artwork");
         if (castleArtwork != null)
