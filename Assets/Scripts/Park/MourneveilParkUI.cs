@@ -45,6 +45,7 @@ public class MourneveilParkUI : MonoBehaviour
     [SerializeField, Range(1.0f, 1.65f)] private float parkViewScale = 1.54f;
     [SerializeField, Range(400f, 2400f)] private float panelSlideSpeed = 1500f;
     [SerializeField] private bool openDynastyDrawerAtStart = false;
+    [SerializeField, Range(200f, 650f)] private float dynastyToggleY = 300f;
     private RectTransform huntPanelRect;
     private CanvasGroup huntPanelGroup;
     private RectTransform dynastyDrawerRect;
@@ -53,12 +54,18 @@ public class MourneveilParkUI : MonoBehaviour
     private TMP_Text dynastyToggleLabel;
     private bool huntPanelRequested;
     private bool dynastyDrawerRequested;
+    private bool dynastyDrawerPinned;
+    private bool dynastyPointerOverTab, dynastyPointerOverDrawer;
+    private bool dynastySuppressTabHoverUntilExit;
+    private float dynastyCloseAt = -1f;
+    private TMP_Text dynastyOrdersText;
+    private Button dynastyCastleButton;
     private const float HuntX = 362f;
     private const float HuntOpenY = 714f;
     private const float HuntHiddenY = 1108f;
-    private const float DynastyOpenX = 1250f;
+    private const float DynastyOpenX = 1428f;
     private const float DynastyHiddenX = 1955f;
-    private const float DynastyY = 210f;
+    private const float DynastyY = 362f;
 
 
     // v0.5 - Modal Dynasty roster, generated without custom prefabs.
@@ -232,53 +239,59 @@ public class MourneveilParkUI : MonoBehaviour
             18, muted, TextAlignmentOptions.Left);
         Place(encounterHintText.rectTransform, 23, 248, 1110, 30);
 
-        RectTransform dynasty = Frame("Dynasty", root, DynastyHiddenX, DynastyY, 625, 784);
-        // Stop clicks from passing through the open sidebar to NPCs behind it.
+        // v1.5a — Unified Dynasty Status: compact, contextual, no duplicate management modal.
+        RectTransform dynasty = Frame("Dynasty", root, DynastyHiddenX, DynastyY, 448f, 510f);
         Image dynastyBackdrop = dynasty.GetChild(0).GetComponent<Image>();
         if (dynastyBackdrop != null) dynastyBackdrop.raycastTarget = true;
         dynastyDrawerRect = dynasty;
         dynastyDrawerGroup = dynasty.gameObject.AddComponent<CanvasGroup>();
+        dynastyDrawerPinned = openDynastyDrawerAtStart;
         dynastyDrawerRequested = openDynastyDrawerAtStart;
         dynastyDrawerRect.anchoredPosition = new Vector2(
             dynastyDrawerRequested ? DynastyOpenX : DynastyHiddenX, -DynastyY);
         dynastyDrawerGroup.alpha = dynastyDrawerRequested ? 1f : 0f;
         dynastyDrawerGroup.interactable = dynastyDrawerRequested;
         dynastyDrawerGroup.blocksRaycasts = dynastyDrawerRequested;
-        TMP_Text dynastyTitle = AddText("Dynasty Title", dynasty, "THE DYNASTY",
-            34, ivory, TextAlignmentOptions.Left);
-        Place(dynastyTitle.rectTransform, 25, 23, 570, 49);
-        TMP_Text dynastyIntro = AddText("Dynasty Intro", dynasty,
-            "Build a discreet network while the hunters sleep.", 22, muted,
-            TextAlignmentOptions.TopLeft);
-        Place(dynastyIntro.rectTransform, 25, 88, 580, 66);
-        networkText = AddText("Production", dynasty, "", 27, ivory,
-            TextAlignmentOptions.TopLeft);
-        Place(networkText.rectTransform, 25, 166, 580, 78);
-        networkButton = MakeButton(dynasty, "UPGRADE SUPPLY NETWORK", 23, 267, 578, 68, game.BuySupplyNetwork);
-        networkButtonLabel = networkButton.GetComponentInChildren<TextMeshProUGUI>();
-        allyText = AddText("Allies", dynasty, "", 23, ivory, TextAlignmentOptions.TopLeft);
-        Place(allyText.rectTransform, 25, 350, 570, 70);
-        manageDynastyButton = MakeButton(dynasty, "MANAGE DYNASTY", 25, 421, 578, 51, OpenRoster);
-        warningText = AddText("Hunter Warning", dynasty, "", 20, muted,
-            TextAlignmentOptions.TopLeft);
-        Place(warningText.rectTransform, 25, 486, 574, 56);
-        layLowButton = MakeButton(dynasty, "LAY LOW", 25, 550, 277, 61, game.LayLow);
-        layLowButtonLabel = layLowButton.GetComponentInChildren<TextMeshProUGUI>();
-        MakeButton(dynasty, "SAVE PROGRESS", 317, 550, 284, 61, game.SaveNow);
-        TMP_Text logTitle = AddText("Log Header", dynasty, "NIGHT LOG", 24,
-            ivory, TextAlignmentOptions.Left);
-        Place(logTitle.rectTransform, 25, 645, 570, 38);
-        resultText = AddText("Latest Outcome", dynasty, "", 21,
-            muted, TextAlignmentOptions.TopLeft);
-        Place(resultText.rectTransform, 25, 685, 570, 84);
 
-        // Pinned above the drawer; always usable even while the drawer is closed.
+        TMP_Text dynastyTitle = AddText("Dynasty Status Title", dynasty,
+            "DYNASTY STATUS", 30, ivory, TextAlignmentOptions.Left);
+        Place(dynastyTitle.rectTransform, 22f, 16f, 365f, 43f);
+        MakeButton(dynasty, "X", 403f, 17f, 29f, 31f, CloseDynastyStatus);
+        TMP_Text dynastyIntro = AddText("Dynasty Status Intro", dynasty,
+            "Your house grows while you hunt.", 18, muted, TextAlignmentOptions.Left);
+        Place(dynastyIntro.rectTransform, 22f, 60f, 400f, 31f);
+
+        networkText = AddText("Dynasty Production", dynasty, "", 22, ivory,
+            TextAlignmentOptions.TopLeft);
+        Place(networkText.rectTransform, 22f, 113f, 403f, 70f);
+        allyText = AddText("Dynasty Followers", dynasty, "", 21, ivory,
+            TextAlignmentOptions.TopLeft);
+        Place(allyText.rectTransform, 22f, 188f, 403f, 73f);
+        dynastyOrdersText = AddText("Dynasty Orders", dynasty, "", 21, ivory,
+            TextAlignmentOptions.TopLeft);
+        Place(dynastyOrdersText.rectTransform, 22f, 263f, 403f, 75f);
+        warningText = AddText("Dynasty Suspicion", dynasty, "", 19, muted,
+            TextAlignmentOptions.TopLeft);
+        Place(warningText.rectTransform, 22f, 344f, 403f, 50f);
+
+        layLowButton = MakeButton(dynasty, "LAY LOW", 22f, 405f, 186f, 49f, game.LayLow);
+        layLowButtonLabel = layLowButton.GetComponentInChildren<TextMeshProUGUI>();
+        dynastyCastleButton = MakeButton(dynasty, "OPEN CASTLE [H]",
+            221f, 405f, 205f, 49f, OpenCastleFromDynasty);
+        resultText = AddText("Dynasty Recent News", dynasty, "", 17, muted,
+            TextAlignmentOptions.TopLeft);
+        Place(resultText.rectTransform, 22f, 465f, 404f, 39f);
+
+        // The tab itself is permanent. Hover previews; click pins/unpins.
         dynastyToggleButton = MakeButton(root, "DYNASTY DRAWER TOGGLE",
-            1616f, 230f, 248f, 47f, ToggleDynastyDrawer);
+            1616f, dynastyToggleY, 248f, 47f, ToggleDynastyDrawer);
         dynastyToggleLabel = dynastyToggleButton.GetComponentInChildren<TextMeshProUGUI>();
+        AddDynastyHoverEvents(dynastyToggleButton.gameObject, true);
+        AddDynastyHoverEvents(dynasty.gameObject, false);
         UpdateDynastyToggleLabel();
 
-        BuildDynastyRoster(root);
+        // IMPORTANT: do not create the obsolete full-screen Dynasty Management Overlay.
+        // Servant roles, XP, missions and talents are managed exclusively in Castle Hub.
         BuildConfrontationOverlay(root);
         BuildOutcomePopup(root); // Last sibling: always above the rest of the park UI.
         built = true;
@@ -297,9 +310,11 @@ public class MourneveilParkUI : MonoBehaviour
         bool engaged = person != null;
         // An encounter takes precedence over the optional Dynasty drawer.
         huntPanelRequested = engaged;
-        if (engaged && dynastyDrawerRequested)
+        if ((engaged || IsOutcomeVisible || IsConfrontationVisible) && dynastyDrawerRequested)
         {
+            dynastyDrawerPinned = false;
             dynastyDrawerRequested = false;
+            dynastyCloseAt = -1f;
             UpdateDynastyToggleLabel();
         }
         if (dynastyToggleButton != null)
@@ -365,28 +380,47 @@ public class MourneveilParkUI : MonoBehaviour
         eraseButton.interactable = engaged && !game.HuntersAlerted;
         drainButton.interactable = engaged && !game.HuntersAlerted;
         turnButton.interactable = engaged && !game.HuntersAlerted && state.soulIntegrity >= game.TurnCost;
-        networkButton.interactable = state.blood >= game.NetworkUpgradeCost;
-        layLowButton.interactable = state.suspicion > 0 && !engaged && game.LayLowCooldown <= 0;
-        layLowButtonLabel.text = game.LayLowCooldown > 0
+        layLowButton.interactable = state.suspicion > 0 && !engaged &&
+            !IsOutcomeVisible && !IsConfrontationVisible && game.LayLowCooldown <= 0f;
+        layLowButtonLabel.text = game.LayLowCooldown > 0f
             ? "LAY LOW (" + Mathf.CeilToInt(game.LayLowCooldown) + "s)"
-            : "LAY LOW (-25 SUSPICION)";
+            : "LAY LOW (-25)";
 
-        networkText.text = "Supply routes: Lv. " + state.supplyNetworkLevel +
-            "\nPassive Blood: +" + game.BloodPerSecond.ToString("0.00") + "/sec";
-        networkButtonLabel.text = "UPGRADE SUPPLY  -  " + game.NetworkUpgradeCost + " BLOOD";
         int allies = state.followers == null ? 0 : state.followers.Count;
-        allyText.text = "Vampires: " + allies + "  |  H " + game.CountRole(ParkFollowerRole.Hunter) +
-            " / S " + game.CountRole(ParkFollowerRole.Spy) +
-            " / R " + game.CountRole(ParkFollowerRole.Scholar) +
-            " / G " + game.CountRole(ParkFollowerRole.Guardian) +
-            "\nScholar boost: +" + (game.ScholarBonus * 100f).ToString("0") + "% Blood/sec";
-        manageDynastyButton.interactable = allies > 0 && !engaged &&
-            !confrontationOpen && !outcomeOpen;
-        warningText.text = game.HuntersAlerted
-            ? "HUNTER ALERT! Hunting blocked until Suspicion falls."
-            : (state.humanity < 35
-                ? "Low Humanity: every hunt increases extra Suspicion."
-                : "Stay discreet. A high Suspicion attracts hunters.");
+        networkText.text = "BLOOD / SEC   +" + game.BloodPerSecond.ToString("0.00") +
+            "\nSUPPLY ROUTES   LV " + state.supplyNetworkLevel;
+        allyText.text = "VAMPIRES   " + allies +
+            "\nH " + game.CountRole(ParkFollowerRole.Hunter) +
+            "   S " + game.CountRole(ParkFollowerRole.Spy) +
+            "   R " + game.CountRole(ParkFollowerRole.Scholar) +
+            "   G " + game.CountRole(ParkFollowerRole.Guardian);
+
+        int activeOrders = 0;
+        long earliestFinish = long.MaxValue;
+        long nowUtc = DateTime.UtcNow.Ticks;
+        if (state.nightOrders != null)
+        {
+            foreach (MourneveilNightOrder order in state.nightOrders)
+            {
+                if (order == null || order.finishUtcTicks <= nowUtc) continue;
+                activeOrders++;
+                if (order.finishUtcTicks < earliestFinish)
+                    earliestFinish = order.finishUtcTicks;
+            }
+        }
+        dynastyOrdersText.text = activeOrders == 0
+            ? "NIGHT ORDERS   NONE ACTIVE\nAssign a servant in the castle."
+            : "NIGHT ORDERS   " + activeOrders + " ACTIVE\nNEXT RETURN   " +
+              FormatDynastyTime(earliestFinish - nowUtc);
+        warningText.text = "SUSPICION   " + state.suspicion.ToString("0") + "%" +
+            (game.HuntersAlerted ? "   |   HUNTERS ALERT!" : "   |   Stay discreet.");
+        resultText.text = !string.IsNullOrEmpty(state.lastNightOrderReport)
+            ? "LAST ORDER: " + state.lastNightOrderReport
+            : "Manage followers, upgrades and talents in the castle.";
+
+        if (dynastyCastleButton != null)
+            dynastyCastleButton.interactable = !engaged && !IsOutcomeVisible &&
+                !IsConfrontationVisible && GetComponent<MourneveilCastleHub>() != null;
         encounterHintText.text = engaged
             ? "Take +" + (person.bloodYield + (state.currentEncounterAmbush ?
                   Mathf.CeilToInt(person.bloodYield * 0.25f) : 0)) +
@@ -397,10 +431,7 @@ public class MourneveilParkUI : MonoBehaviour
               (state.currentEncounterAmbush ? "  UNDETECTED BONUS!"
                   : state.currentEncounterMesmerized ? "  MESMERIZED: QUIETER FEEDING!" : "")
             : "Approach quietly for a stealth reward. Intelligent NPCs detect you sooner.";
-        // Keep the last resolved hunt visible in NIGHT LOG even if NPCs later
-        // report spotting Lucien and replace state.lastMessage.
-        resultText.text = !engaged && !string.IsNullOrEmpty(pinnedOutcomeMessage)
-            ? pinnedOutcomeMessage : state.lastMessage;
+        // Hunt outcomes are displayed by the separate Hunt Result popup.
         if (rosterOpen) RefreshRoster(game);
     }
 
@@ -917,6 +948,7 @@ public class MourneveilParkUI : MonoBehaviour
     private void Update()
     {
         if (!built || gameRef == null || player == null) return;
+        UpdateDynastyHoverClose();
         AnimateReflowPanels();
         if ((rosterOverlay != null && rosterOverlay.gameObject.activeSelf) ||
             IsOutcomeVisible || IsConfrontationVisible) return;
@@ -1090,22 +1122,113 @@ public class MourneveilParkUI : MonoBehaviour
     }
 
     // -------- v0.8 UI reflow: no Editor tools, no new GameObjects in the scene. --------
+    // v1.5a — hover preview and click-to-pin, without blocking the park when closed.
+    private void AddDynastyHoverEvents(GameObject target, bool isTab)
+    {
+        EventTrigger trigger = target.AddComponent<EventTrigger>();
+        EventTrigger.Entry enter = new EventTrigger.Entry { eventID = EventTriggerType.PointerEnter };
+        enter.callback.AddListener(data => OnDynastyPointer(true, isTab));
+        trigger.triggers.Add(enter);
+        EventTrigger.Entry exit = new EventTrigger.Entry { eventID = EventTriggerType.PointerExit };
+        exit.callback.AddListener(data => OnDynastyPointer(false, isTab));
+        trigger.triggers.Add(exit);
+    }
+
+    private bool CanShowDynastyStatus()
+    {
+        return built && gameRef != null && gameRef.State.currentHuman == null &&
+            !IsOutcomeVisible && !IsConfrontationVisible;
+    }
+
+    private void OnDynastyPointer(bool entered, bool isTab)
+    {
+        if (isTab)
+        {
+            dynastyPointerOverTab = entered;
+            if (!entered) dynastySuppressTabHoverUntilExit = false;
+        }
+        else dynastyPointerOverDrawer = entered;
+
+        if (entered)
+        {
+            dynastyCloseAt = -1f;
+            if (isTab && dynastySuppressTabHoverUntilExit) return;
+            if (CanShowDynastyStatus() && !dynastyDrawerPinned)
+            {
+                dynastyDrawerRequested = true;
+                UpdateDynastyToggleLabel();
+            }
+        }
+        else if (!dynastyDrawerPinned)
+        {
+            dynastyCloseAt = Time.unscaledTime + 0.55f;
+        }
+    }
+
+    private void UpdateDynastyHoverClose()
+    {
+        if (dynastyDrawerPinned || !dynastyDrawerRequested || dynastyCloseAt < 0f ||
+            Time.unscaledTime < dynastyCloseAt ||
+            dynastyPointerOverTab || dynastyPointerOverDrawer) return;
+        dynastyDrawerRequested = false;
+        dynastyCloseAt = -1f;
+        UpdateDynastyToggleLabel();
+    }
+
+    private void CloseDynastyStatus()
+    {
+        dynastyDrawerPinned = false;
+        dynastyDrawerRequested = false;
+        dynastyCloseAt = -1f;
+        dynastySuppressTabHoverUntilExit = dynastyPointerOverTab;
+        UpdateDynastyToggleLabel();
+    }
+
+    private void OpenCastleFromDynasty()
+    {
+        if (!CanShowDynastyStatus()) return;
+        GameObject shortcut = GameObject.Find("Open Castle Shortcut");
+        Button castleButton = shortcut != null ? shortcut.GetComponent<Button>() : null;
+        if (castleButton == null || !castleButton.isActiveAndEnabled || !castleButton.interactable)
+        {
+            Debug.LogWarning("[Mourneveil Park] Castle shortcut is unavailable. " +
+                "Install MourneveilCastleHub on _ParkSystems, or use H to enter the castle.");
+            return;
+        }
+        CloseDynastyStatus();
+        castleButton.onClick.Invoke(); // Reuse CastleHub's validated navigation + save.
+    }
+
+    private static string FormatDynastyTime(long remainingTicks)
+    {
+        int seconds = (int)Math.Min(int.MaxValue,
+            Math.Max(0L, (remainingTicks + TimeSpan.TicksPerSecond - 1) /
+                TimeSpan.TicksPerSecond));
+        int minutes = seconds / 60;
+        return minutes.ToString("00") + ":" + (seconds % 60).ToString("00");
+    }
+
     private void ToggleDynastyDrawer()
     {
-        if (!built || gameRef == null || gameRef.State.currentHuman != null ||
-            IsOutcomeVisible || IsConfrontationVisible ||
-            (rosterOverlay != null && rosterOverlay.gameObject.activeSelf)) return;
-        dynastyDrawerRequested = !dynastyDrawerRequested;
+        if (!CanShowDynastyStatus()) return;
+        if (dynastyDrawerPinned)
+        {
+            CloseDynastyStatus();
+            return;
+        }
+        dynastyDrawerPinned = true;
+        dynastyDrawerRequested = true;
+        dynastyCloseAt = -1f;
         UpdateDynastyToggleLabel();
     }
 
     private void UpdateDynastyToggleLabel()
     {
-        if (dynastyToggleLabel != null)
-            dynastyToggleLabel.text = dynastyDrawerRequested
-                ? "CLOSE DYNASTY   X" : "DYNASTY   <";
+        if (dynastyToggleLabel == null) return;
+        dynastyToggleLabel.text = dynastyDrawerPinned
+            ? "CLOSE STATUS   X"
+            : dynastyDrawerRequested ? "PIN STATUS" : "DYNASTY STATUS   <";
     }
-
     private void AnimateReflowPanels()
     {
         float speed = panelSlideSpeed * Time.unscaledDeltaTime;
