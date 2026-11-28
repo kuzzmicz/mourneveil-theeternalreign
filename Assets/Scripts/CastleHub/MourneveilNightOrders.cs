@@ -6,6 +6,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
+// v1.4b — Bloodline Talents: one role-specific specialization at LV 3.
 // v1.4 — The Vampire's Legacy: automatic XP, visible levels and rank rewards.
 // v1.3 — Whispers in the Dark: optional timed events on stat-based Night Orders.
 // Attached to _ParkSystems, alongside MourneveilParkGame and MourneveilCastleHub.
@@ -61,6 +62,16 @@ public sealed class MourneveilNightOrders : MonoBehaviour
     private static readonly int[] LegacyThresholds = { 0, 60, 150, 280, 450 };
     private const int LegacyMaxLevel = 5;
 
+    // Persisted on ParkFollower (not on the mission): 0 = none;
+    // 1/2 Hunter talents; 3/4 Spy talents. Values are STABLE across role changes.
+    private const int TalentNone = 0;
+    private const int TalentBloodHarvester = 1;
+    private const int TalentNightStalker = 2;
+    private const int TalentMasterOfShadows = 3;
+    private const int TalentSilentOperative = 4;
+    private const float TalentBonusMultiplier = 1.25f;
+    private const float TalentDurationMultiplier = 0.80f;
+
     private RectTransform castleRoot;
     private RectTransform drawer;
     private CanvasGroup drawerGroup;
@@ -71,7 +82,13 @@ public sealed class MourneveilNightOrders : MonoBehaviour
     private TMP_Text hunterCaption;
     private TMP_Text spyCaption;
     private TMP_Text hunterChoiceCaption;
+    private TMP_Text hunterSectionLabel;
+    private Button hunterTalentButton;
+    private TMP_Text hunterTalentCaption;
     private TMP_Text spyChoiceCaption;
+    private TMP_Text spySectionLabel;
+    private Button spyTalentButton;
+    private TMP_Text spyTalentCaption;
     private Button hunterPrevButton;
     private Button hunterNextButton;
     private Button spyPrevButton;
@@ -90,6 +107,15 @@ public sealed class MourneveilNightOrders : MonoBehaviour
     private Button whisperCautiousButton;
     private Button whisperRiskButton;
     private MourneveilNightOrder displayedWhisper;
+    private GameObject talentCard;
+    private TMP_Text talentCardTitle;
+    private TMP_Text talentCardDescription;
+    private Button talentOptionA;
+    private Button talentOptionB;
+    private TMP_Text talentOptionALabel;
+    private TMP_Text talentOptionBLabel;
+    private int talentTargetFollowerId = -1;
+    private ParkFollowerRole talentTargetRole = ParkFollowerRole.Hunter;
 
     private bool ready;
     private bool visible;
@@ -258,6 +284,120 @@ public sealed class MourneveilNightOrders : MonoBehaviour
         return "LV " + level + "  /  XP " + xp + "/" + LegacyThresholds[level];
     }
 
+    private static bool TalentMatchesRole(int talent, ParkFollowerRole role)
+    {
+        return role == ParkFollowerRole.Hunter
+            ? (talent == TalentBloodHarvester || talent == TalentNightStalker)
+            : role == ParkFollowerRole.Spy &&
+              (talent == TalentMasterOfShadows || talent == TalentSilentOperative);
+    }
+
+    private static string TalentName(int talent)
+    {
+        switch (talent)
+        {
+            case TalentBloodHarvester: return "BLOOD HARVESTER";
+            case TalentNightStalker: return "NIGHT STALKER";
+            case TalentMasterOfShadows: return "MASTER OF SHADOWS";
+            case TalentSilentOperative: return "SILENT OPERATIVE";
+            default: return "NONE";
+        }
+    }
+
+    private static string TalentButtonText(ParkFollower follower, ParkFollowerRole role)
+    {
+        if (follower == null) return "NO SERVANT";
+        if (GetLegacyLevel(follower) < 3) return "TALENT AT LV 3";
+        if (TalentMatchesRole(follower.bloodlineTalent, role))
+            return TalentName(follower.bloodlineTalent);
+        return "CHOOSE TALENT";
+    }
+
+    private bool CanChooseTalent(ParkFollower follower, ParkFollowerRole role)
+    {
+        return follower != null && follower.role == role &&
+            GetLegacyLevel(follower) >= 3 &&
+            !TalentMatchesRole(follower.bloodlineTalent, role) &&
+            !IsBusy(follower.id) && parkGame.State.currentHuman == null;
+    }
+
+    private float CalculateDurationSeconds(int kind, ParkFollower follower)
+    {
+        float baseDuration = kind == 0 ? hunterDurationSeconds : spyDurationSeconds;
+        if (follower != null &&
+            ((kind == 0 && follower.bloodlineTalent == TalentNightStalker) ||
+             (kind == 1 && follower.bloodlineTalent == TalentSilentOperative)))
+            baseDuration *= TalentDurationMultiplier;
+        return Mathf.Max(10f, baseDuration);
+    }
+
+    private static string DurationLabel(float seconds)
+    {
+        int rounded = Mathf.CeilToInt(seconds);
+        return (rounded / 60) + ":" + (rounded % 60).ToString("00");
+    }
+
+    private void OpenTalentCard(ParkFollowerRole role)
+    {
+        ParkFollower follower = GetSelected(role);
+        if (!CanChooseTalent(follower, role))
+        {
+            ShowNote("Select an available LV 3+ servant without a talent for this role.");
+            RefreshUI();
+            return;
+        }
+        talentTargetFollowerId = follower.id;
+        talentTargetRole = role;
+        talentCardTitle.text = role == ParkFollowerRole.Hunter
+            ? "HUNTER BLOODLINE TALENT" : "SPY BLOODLINE TALENT";
+        talentCardDescription.text =
+            "Choose one specialization for " + follower.title +
+            ". The choice is saved. Your vampire keeps their identity and level.";
+        if (role == ParkFollowerRole.Hunter)
+        {
+            talentOptionALabel.text = "BLOOD HARVESTER\n+25% Blood from future expeditions";
+            talentOptionBLabel.text = "NIGHT STALKER\n20% faster future expeditions";
+        }
+        else
+        {
+            talentOptionALabel.text = "MASTER OF SHADOWS\n+25% Suspicion reduction";
+            talentOptionBLabel.text = "SILENT OPERATIVE\n20% faster future spy missions";
+        }
+        talentCard.SetActive(true);
+    }
+
+    private void CloseTalentCard()
+    {
+        if (talentCard != null) talentCard.SetActive(false);
+        talentTargetFollowerId = -1;
+    }
+
+    private void ChooseTalent(int option)
+    {
+        // Re-read the current follower and role. UI selections may have changed.
+        ParkFollower follower = parkGame.GetFollower(talentTargetFollowerId);
+        ParkFollowerRole role = talentTargetRole;
+        if (!CanChooseTalent(follower, role) || (option != 1 && option != 2))
+        {
+            CloseTalentCard();
+            ShowNote("Talent choice is no longer available. Try again.");
+            RefreshUI();
+            return;
+        }
+        int talent = role == ParkFollowerRole.Hunter
+            ? (option == 1 ? TalentBloodHarvester : TalentNightStalker)
+            : (option == 1 ? TalentMasterOfShadows : TalentSilentOperative);
+        follower.bloodlineTalent = talent;
+        string name = string.IsNullOrEmpty(follower.title)
+            ? "Vampire #" + follower.id : follower.title;
+        string message = name + " learned " + TalentName(talent) + ".";
+        // Same persistent ParkProgress JSON; old saves have bloodlineTalent = 0.
+        parkGame.CommitNightOrderChange(message);
+        CloseTalentCard();
+        ShowNote(message);
+        RefreshUI();
+    }
+
     // Mission rewards grow with experience, in addition to the existing stat bonuses.
     // The value is calculated once at dispatch and frozen in rewardAmount.
     private static int LegacyMissionBonus(int kind, ParkFollower follower)
@@ -305,6 +445,8 @@ public sealed class MourneveilNightOrders : MonoBehaviour
         string name = string.IsNullOrEmpty(follower.title)
             ? "Vampire #" + follower.id : follower.title;
         string report = name + " reached LV " + newLevel + "!";
+        if (previousLevel < 3 && newLevel >= 3)
+            report += " BLOODLINE TALENT UNLOCKED.";
         Debug.Log("[Mourneveil Legacy] " + report);
         return report;
     }
@@ -317,9 +459,14 @@ public sealed class MourneveilNightOrders : MonoBehaviour
         int strength = Mathf.Clamp(ally.strength, 0, 100);
         int stealth = Mathf.Clamp(ally.stealth, 0, 100);
         int intelligence = Mathf.Clamp(ally.intelligence, 0, 100);
-        return kind == 0
+        int baseReward = kind == 0
             ? bloodReward + (strength + stealth) / 10 + LegacyMissionBonus(kind, ally)
             : suspicionReduction + (stealth + intelligence) / 25 + LegacyMissionBonus(kind, ally);
+        // Role-specific bonuses are applied to the preview AND the snapshotted reward.
+        if ((kind == 0 && ally.bloodlineTalent == TalentBloodHarvester) ||
+            (kind == 1 && ally.bloodlineTalent == TalentMasterOfShadows))
+            return Mathf.RoundToInt(baseReward * TalentBonusMultiplier);
+        return baseReward;
     }
 
     private void Dispatch(int kind)
@@ -343,7 +490,7 @@ public sealed class MourneveilNightOrders : MonoBehaviour
         // The reward is frozen when the order begins. Updating traits, role or
         // Inspector settings later won't change the reward of an active mission.
         int reward = CalculateReward(kind, ally);
-        double duration = kind == 0 ? hunterDurationSeconds : spyDurationSeconds;
+        double duration = CalculateDurationSeconds(kind, ally);
         long startUtcTicks = DateTime.UtcNow.Ticks;
         long ticks = startUtcTicks + (long)(duration * TimeSpan.TicksPerSecond);
         int eventKind = 0;
@@ -589,6 +736,7 @@ public sealed class MourneveilNightOrders : MonoBehaviour
         overDesk = false;
         overDrawer = false;
         closeAt = -1f;
+        CloseTalentCard();
     }
 
     private void ScheduleClose()
@@ -631,6 +779,15 @@ public sealed class MourneveilNightOrders : MonoBehaviour
         spyCaption.text = spy == null ? "SEND SPY"
             : "SEND SPY   /   -" + CalculateReward(1, spy) + " SUSPICION   +" +
               spyExperiencePerOrder + " XP";
+
+        hunterSectionLabel.text = "BLOOD EXPEDITION  /  " +
+            DurationLabel(CalculateDurationSeconds(0, hunter)) + "  /  STR + STE";
+        spySectionLabel.text = "SILENT NETWORK  /  " +
+            DurationLabel(CalculateDurationSeconds(1, spy)) + "  /  STE + INT";
+        hunterTalentCaption.text = TalentButtonText(hunter, ParkFollowerRole.Hunter);
+        spyTalentCaption.text = TalentButtonText(spy, ParkFollowerRole.Spy);
+        hunterTalentButton.interactable = CanChooseTalent(hunter, ParkFollowerRole.Hunter);
+        spyTalentButton.interactable = CanChooseTalent(spy, ParkFollowerRole.Spy);
 
         bool canSend = parkGame.State.currentHuman == null;
         hunterButton.interactable = hunter != null && canSend;
@@ -718,9 +875,12 @@ public sealed class MourneveilNightOrders : MonoBehaviour
             17, Muted, TextAlignmentOptions.Left, 22f, 67f, 492f, 44f);
         ButtonAt(drawer, "Close Orders", "X", 486f, 21f, 42f, 39f, HidePanel, Burgundy);
 
-        Label(drawer, "Hunter Section", "BLOOD EXPEDITION   /   " +
-            Mathf.CeilToInt(hunterDurationSeconds / 60f) + " MIN  /  STR + STE",
-            18, Gold, TextAlignmentOptions.Left, 22f, 122f, 495f, 43f);
+        hunterSectionLabel = Label(drawer, "Hunter Section", "BLOOD EXPEDITION",
+            17, Gold, TextAlignmentOptions.Left, 22f, 122f, 377f, 43f);
+        hunterTalentButton = ButtonAt(drawer, "Choose Hunter Talent", "TALENT AT LV 3",
+            402f, 124f, 124f, 35f, () => OpenTalentCard(ParkFollowerRole.Hunter), InkFaint);
+        hunterTalentCaption = hunterTalentButton.GetComponentInChildren<TMP_Text>();
+        hunterTalentCaption.fontSize = 11f;
         hunterPrevButton = ButtonAt(drawer, "Previous Hunter", "PREV", 22f, 166f,
             58f, 43f, () => CycleServant(ParkFollowerRole.Hunter, -1), InkFaint);
         hunterChoiceCaption = Label(drawer, "Selected Hunter", "", 13, Gold,
@@ -731,9 +891,12 @@ public sealed class MourneveilNightOrders : MonoBehaviour
             504f, 49f, () => Dispatch(0), Burgundy);
         hunterCaption = hunterButton.GetComponentInChildren<TMP_Text>();
 
-        Label(drawer, "Spy Section", "SILENT NETWORK   /   " +
-            Mathf.CeilToInt(spyDurationSeconds / 60f) + " MIN  /  STE + INT",
-            18, Gold, TextAlignmentOptions.Left, 22f, 284f, 495f, 43f);
+        spySectionLabel = Label(drawer, "Spy Section", "SILENT NETWORK",
+            17, Gold, TextAlignmentOptions.Left, 22f, 284f, 377f, 43f);
+        spyTalentButton = ButtonAt(drawer, "Choose Spy Talent", "TALENT AT LV 3",
+            402f, 286f, 124f, 35f, () => OpenTalentCard(ParkFollowerRole.Spy), InkFaint);
+        spyTalentCaption = spyTalentButton.GetComponentInChildren<TMP_Text>();
+        spyTalentCaption.fontSize = 11f;
         spyPrevButton = ButtonAt(drawer, "Previous Spy", "PREV", 22f, 327f,
             58f, 43f, () => CycleServant(ParkFollowerRole.Spy, -1), InkFaint);
         spyChoiceCaption = Label(drawer, "Selected Spy", "", 13, Gold,
@@ -770,6 +933,33 @@ public sealed class MourneveilNightOrders : MonoBehaviour
         whisperTimeLeft = Label(cardRect, "Whisper Timeout Note", "",
             12, Muted, TextAlignmentOptions.Center, 12f, 178f, 496f, 19f);
         whisperCard.SetActive(false);
+
+        // LV 3 talent selection remains INSIDE the existing drawer. No new overlay
+        // on the castle or park scene, and hover/click behavior stays unchanged.
+        RectTransform talentRect = RectAt(drawer, "Bloodline Talent Choice", 12f, 100f,
+            524f, 537f);
+        Image talentBg = talentRect.gameObject.AddComponent<Image>();
+        talentBg.color = new Color(0.13f, 0.045f, 0.085f, 1f);
+        talentBg.raycastTarget = true;
+        talentCard = talentRect.gameObject;
+        talentCardTitle = Label(talentRect, "Talent Title", "BLOODLINE TALENT",
+            22, Gold, TextAlignmentOptions.Left, 18f, 17f, 400f, 42f);
+        ButtonAt(talentRect, "Close Talent Choice", "X", 464f, 16f,
+            42f, 38f, CloseTalentCard, Burgundy);
+        talentCardDescription = Label(talentRect, "Talent Explanation", "",
+            17, Muted, TextAlignmentOptions.Left, 18f, 79f, 485f, 93f);
+        talentOptionA = ButtonAt(talentRect, "Choose First Talent", "",
+            20f, 184f, 484f, 100f, () => ChooseTalent(1), Burgundy);
+        talentOptionALabel = talentOptionA.GetComponentInChildren<TMP_Text>();
+        talentOptionALabel.fontSize = 17f;
+        talentOptionB = ButtonAt(talentRect, "Choose Second Talent", "",
+            20f, 298f, 484f, 100f, () => ChooseTalent(2), Burgundy);
+        talentOptionBLabel = talentOptionB.GetComponentInChildren<TMP_Text>();
+        talentOptionBLabel.fontSize = 17f;
+        Label(talentRect, "Talent Permanence", 
+            "A talent applies only to its matching role. Changing role can unlock a new choice.",
+            14, Muted, TextAlignmentOptions.Left, 21f, 415f, 479f, 91f);
+        talentCard.SetActive(false);
 
         Transform castleArtwork = castleRoot.Find("Castle Scene Artwork");
         if (castleArtwork != null)
