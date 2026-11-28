@@ -138,6 +138,7 @@ GameObject:
   - component: {fileID: 400897006}
   - component: {fileID: 400897007}
   - component: {fileID: 400897008}
+  - component: {fileID: 400897009}
   m_Layer: 0
   m_Name: _ParkSystems
   m_TagString: Untagged
@@ -204,6 +205,7 @@ MonoBehaviour:
   parkViewScale: 1.54
   panelSlideSpeed: 1500
   openDynastyDrawerAtStart: 0
+  dynastyToggleY: 300
 --- !u!114 &400897001
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -488,6 +490,21 @@ MonoBehaviour:
   guardPortrait: {fileID: 3563491476482693092, guid: 72e9745a2b67be34cb6146ab9d87dde4, type: 3}
   wandererPortrait: {fileID: -7613933483152721695, guid: 7becd7e94c1c29c47b5bbd13b99f1847, type: 3}
   refreshInterval: 0.25
+--- !u!114 &400897009
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 400896997}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: bdc4aca5bb896404d91feb7e2288cee5, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::MourneveilEternalSlumber
+  parkGame: {fileID: 0}
+  visibleSeconds: 9
+  fadeSeconds: 0.35
 --- !u!1 &449742616
 GameObject:
   m_ObjectHideFlags: 0

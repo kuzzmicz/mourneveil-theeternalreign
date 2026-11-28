@@ -99,6 +99,11 @@ public class MourneveilParkGame : MonoBehaviour
     public bool HuntersAlerted { get { return state.suspicion >= 99.9f; } }
     public float LayLowCooldown { get { return layLowCooldownRemaining; } }
     public int RoleCost { get { return RoleTrainingBloodCost; } }
+    // Runtime-only report: not part of ParkProgress JSON, no additional save state.
+    public float LastOfflineBloodGain { get; private set; }
+    public double LastOfflineAwaySeconds { get; private set; }
+    public double LastOfflineCreditedSeconds { get; private set; }
+
 
     // Scholars boost every source of Blood/sec. Boost capped at +100%.
     public float ScholarBonus
@@ -627,20 +632,29 @@ public class MourneveilParkGame : MonoBehaviour
             state.soulIntegrity = Mathf.Clamp(state.soulIntegrity, 0f, 100f);
             state.suspicion = Mathf.Clamp(state.suspicion, 0f, 100f);
             state.blood = Mathf.Max(0f, state.blood);
+            // Eternal Slumber v1.6: reuse the ORIGINAL offline-production calculation.
+            // Commit the credited Blood immediately: a second launch must not award it again.
+            bool offlineAwarded = false;
             if (enableOfflineBlood && state.lastSavedUtcTicks > 0 && BloodPerSecond > 0f)
             {
                 long difference = DateTime.UtcNow.Ticks - state.lastSavedUtcTicks;
                 if (difference > 0)
                 {
-                    double offlineSeconds = Math.Min(TimeSpan.FromTicks(difference).TotalSeconds, offlineHoursCap * 3600d);
+                    double awaySeconds = TimeSpan.FromTicks(difference).TotalSeconds;
+                    double offlineSeconds = Math.Min(awaySeconds, offlineHoursCap * 3600d);
                     float gained = (float)(offlineSeconds * BloodPerSecond);
                     if (gained >= 0.1f)
                     {
                         state.blood += gained;
+                        LastOfflineBloodGain = gained;
+                        LastOfflineAwaySeconds = awaySeconds;
+                        LastOfflineCreditedSeconds = offlineSeconds;
                         state.lastMessage = "While you were away, your allies gathered " + gained.ToString("0.0") + " Blood.";
+                        offlineAwarded = true;
                     }
                 }
             }
+            if (offlineAwarded) SaveProgress();
         }
         catch (Exception e)
         {
