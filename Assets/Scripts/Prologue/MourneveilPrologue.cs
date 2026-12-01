@@ -83,8 +83,7 @@ namespace Mourneveil
         [Header("v0.5 - Living Narration")]
         [Tooltip("Replace StoryText after each consumed vial with the corresponding entry (index 0 = before drinking).")]
         [SerializeField] private bool useDynamicNarration = true;
-        [SerializeField, TextArea(2, 4)]
-        private string[] narrationByConsumedVials =
+        [SerializeField, TextArea(2, 4)] private string[] narrationByConsumedVials =
         {
             "The stone is cold. You open your eyes beside a coffin.\nThere are bottles filled with blood.",
             "The first taste burns. A little warmth returns to your limbs.",
@@ -131,8 +130,7 @@ namespace Mourneveil
 
         [Tooltip("OFF preserves your existing v0.2/v0.3 Friend Dialogue text. ON uses the speaker-aware lines below.")]
         [SerializeField] private bool useCharacterDialogue = false;
-        [SerializeField]
-        private PrologueDialogueLine[] characterDialogue =
+        [SerializeField] private PrologueDialogueLine[] characterDialogue =
         {
             new PrologueDialogueLine(PrologueSpeaker.Rowan, "Lucien...? Thank the night. I was afraid you would never wake."),
             new PrologueDialogueLine(PrologueSpeaker.Lucien, "Who are you...?"),
@@ -145,8 +143,7 @@ namespace Mourneveil
             new PrologueDialogueLine(PrologueSpeaker.Rowan, "Then come. There's a park nearby. We must be careful.")
         };
         [Tooltip("Speaker for each original Friend Dialogue element (only used while Use Character Dialogue is OFF).")]
-        [SerializeField]
-        private PrologueSpeaker[] legacyDialogueSpeakers =
+        [SerializeField] private PrologueSpeaker[] legacyDialogueSpeakers =
         {
             PrologueSpeaker.Rowan, PrologueSpeaker.Rowan, PrologueSpeaker.Rowan,
             PrologueSpeaker.Rowan, PrologueSpeaker.Rowan, PrologueSpeaker.Rowan
@@ -162,8 +159,7 @@ namespace Mourneveil
         [SerializeField, Min(0.5f)] private float hungerSeconds = 4f;
         [SerializeField, Min(0.2f)] private float pauseBetweenKnocks = 0.8f;
 
-        [SerializeField, TextArea(2, 4)]
-        private string[] memoryFragments =
+        [SerializeField, TextArea(2, 4)] private string[] memoryFragments =
         {
             "Cold stone... Where am I?",
             "A silver crest. A name I cannot quite recall...",
@@ -172,8 +168,7 @@ namespace Mourneveil
             "Mourneveil... Why does that name hurt?"
         };
 
-        [SerializeField, TextArea(2, 5)]
-        private string[] friendDialogue =
+        [SerializeField, TextArea(2, 5)] private string[] friendDialogue =
         {
             "There you are. I was afraid you wouldn't wake.",
             "I left those bottles beside you. I knew you would be starving.",
@@ -200,6 +195,31 @@ namespace Mourneveil
         [Header("v0.2 - Optional heartbeat")]
         [SerializeField] private AudioSource heartbeatSource;
         [SerializeField] private AudioClip heartbeatSound;
+
+        // v1.7 - first-person coffin cinematic and chapel dialogue.
+        // Existing fields, inspector references, vignette and vial logic stay intact.
+        [Header("v1.7 - The Awakening")]
+        [SerializeField] private bool useAwakeningCinematicV17 = true;
+        [SerializeField] private MourneveilAwakeningCinematic awakeningCinematic;
+        [Tooltip("Overrides only spoken dialogue at runtime; original serialized dialogue remains untouched.")]
+        [SerializeField] private bool useChapelDialogueV17 = true;
+        private static readonly PrologueDialogueLine[] ChapelDialogueV17 =
+        {
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "Lucien...? Thank the night. You are awake."),
+            new PrologueDialogueLine(PrologueSpeaker.Lucien, "Where... am I?"),
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "A mourning chapel. Hidden far from the old road."),
+            new PrologueDialogueLine(PrologueSpeaker.Lucien, "The coffin... Those bottles... Who left them?"),
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "I did. I knew you would need blood when you woke."),
+            new PrologueDialogueLine(PrologueSpeaker.Lucien, "And the castle? My family?"),
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "The house fell. Your home was taken."),
+            new PrologueDialogueLine(PrologueSpeaker.Lucien, "By whom?"),
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "Hunters came in the night. The castle is not safe for us to return to."),
+            new PrologueDialogueLine(PrologueSpeaker.Lucien, "And you... Who are you?"),
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "Rowen. We were friends. We still are."),
+            new PrologueDialogueLine(PrologueSpeaker.Lucien, "Then why does everything feel so empty?"),
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "Those five bottles were enough to wake you, not sustain you."),
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "There's a park beyond the chapel. Come. We must be careful.")
+        };
 
         private ProloguePhase phase;
         private int vialsRemaining;
@@ -436,7 +456,15 @@ namespace Mourneveil
 
         private void SetNarration(int consumedCount)
         {
-            if (!useDynamicNarration || storyText == null ||
+            if (storyText == null) return;
+            if (useAwakeningCinematicV17 && consumedCount == 0)
+            {
+                // The old opening line claimed Lucien wakes BESIDE a coffin.
+                // In the new canon he wakes INSIDE it, in the mourning chapel.
+                storyText.text = "The candlelight is faint. Five bottles wait on the table.\nSomeone left them for you.";
+                return;
+            }
+            if (!useDynamicNarration ||
                 narrationByConsumedVials == null || narrationByConsumedVials.Length == 0)
                 return;
             int index = Mathf.Clamp(consumedCount, 0, narrationByConsumedVials.Length - 1);
@@ -684,6 +712,27 @@ namespace Mourneveil
             openingFadeInProgress = true;
             SetButtonsInteractable(false);
 
+            // Cinematic is strictly BEFORE the existing five-vial sequence.
+            // No changes to memory fragments, game state, dialogue panels,
+            // hunger, knocks, or park transition. Missing component = old fade.
+            if (useAwakeningCinematicV17)
+            {
+                if (awakeningCinematic == null)
+                    awakeningCinematic = GetComponent<MourneveilAwakeningCinematic>();
+                if (awakeningCinematic != null && awakeningCinematic.isActiveAndEnabled)
+                {
+                    SetImageAlpha(blackFadeOverlay, 0f);
+                    yield return StartCoroutine(awakeningCinematic.Play(reduceMotion));
+                    if (phase != ProloguePhase.Drinking) yield break;
+                    openingFadeInProgress = false;
+                    SetButtonsInteractable(true);
+                    ShowMemory("Who am I...?");
+                    openingFade = null;
+                    yield break;
+                }
+                Debug.LogWarning("[Prologue v1.7] Missing MourneveilAwakeningCinematic on _Prologue. Using old intro fade.", this);
+            }
+
             if (blackFadeOverlay == null || reduceMotion || introFadeSeconds <= 0f)
             {
                 SetImageAlpha(blackFadeOverlay, 0f);
@@ -808,6 +857,7 @@ namespace Mourneveil
 
         private int DialogueCount()
         {
+            if (useChapelDialogueV17) return ChapelDialogueV17.Length;
             if (useCharacterDialogue && characterDialogue != null && characterDialogue.Length > 0)
                 return characterDialogue.Length;
             return friendDialogue != null ? friendDialogue.Length : 0;
@@ -815,6 +865,7 @@ namespace Mourneveil
 
         private string DialogueTextAt(int index)
         {
+            if (useChapelDialogueV17) return ChapelDialogueV17[index].text;
             if (useCharacterDialogue && characterDialogue != null && characterDialogue.Length > 0)
                 return characterDialogue[index] != null ? characterDialogue[index].text : "";
             return friendDialogue[index];
@@ -822,6 +873,7 @@ namespace Mourneveil
 
         private PrologueSpeaker SpeakerAt(int index)
         {
+            if (useChapelDialogueV17) return ChapelDialogueV17[index].speaker;
             if (useCharacterDialogue && characterDialogue != null && characterDialogue.Length > 0)
                 return characterDialogue[index] != null ? characterDialogue[index].speaker : PrologueSpeaker.Rowan;
             if (legacyDialogueSpeakers != null && index < legacyDialogueSpeakers.Length)
@@ -832,7 +884,7 @@ namespace Mourneveil
         private void UpdateSpeakerVisuals(PrologueSpeaker speaker)
         {
             if (speakerNameText != null)
-                speakerNameText.text = speaker == PrologueSpeaker.Lucien ? "Lucien" : "Rowan";
+                speakerNameText.text = speaker == PrologueSpeaker.Lucien ? "Lucien" : "Rowen";
 
             Color lucienTarget = PortraitTint(lucienPortraitBaseColor, speaker == PrologueSpeaker.Lucien);
             Color rowanTarget = PortraitTint(rowanPortraitBaseColor, speaker == PrologueSpeaker.Rowan);
@@ -1004,6 +1056,10 @@ namespace Mourneveil
                 return;
             }
 
+            if (awakeningCinematic == null)
+                awakeningCinematic = GetComponent<MourneveilAwakeningCinematic>();
+            if (awakeningCinematic != null)
+                awakeningCinematic.ClearVisuals();
             StopAllCoroutines();
             RestoreVialVisual();
             vialAnimationInProgress = false;
@@ -1034,7 +1090,9 @@ namespace Mourneveil
             friendPanel.SetActive(false);
             endPanel.SetActive(false);
             friendDialogueText.maxVisibleCharacters = int.MaxValue;
-            storyText.text = "The stone is cold. You open your eyes beside a coffin.\nThere are bottles filled with blood.";
+            storyText.text = useAwakeningCinematicV17
+                ? "The candlelight is faint. Five bottles wait on the table."
+                : "The stone is cold. You open your eyes beside a coffin.\nThere are bottles filled with blood.";
             SetNarration(0);
             if (memoryText != null)
             {
