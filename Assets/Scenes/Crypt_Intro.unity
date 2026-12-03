@@ -159,8 +159,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0}
   m_AnchorMax: {x: 0.5, y: 0}
-  m_AnchoredPosition: {x: -18, y: 303}
-  m_SizeDelta: {x: 500, y: 200}
+  m_AnchoredPosition: {x: -78, y: 310}
+  m_SizeDelta: {x: 400, y: 200}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &71068282
 MonoBehaviour:
@@ -180,7 +180,7 @@ MonoBehaviour:
     m_Top: 0
     m_Bottom: 0
   m_ChildAlignment: 4
-  m_Spacing: 20
+  m_Spacing: 5
   m_ChildForceExpandWidth: 1
   m_ChildForceExpandHeight: 1
   m_ChildControlWidth: 0
@@ -264,7 +264,7 @@ RectTransform:
   m_AnchorMin: {x: 0, y: 0}
   m_AnchorMax: {x: 0, y: 0}
   m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 60, y: 80}
+  m_SizeDelta: {x: 110, y: 150}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &75705621
 MonoBehaviour:
@@ -727,7 +727,7 @@ RectTransform:
   m_AnchorMin: {x: 0, y: 0}
   m_AnchorMax: {x: 0, y: 0}
   m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 60, y: 80}
+  m_SizeDelta: {x: 110, y: 150}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &243233486
 MonoBehaviour:
@@ -936,7 +936,7 @@ RectTransform:
   m_AnchorMin: {x: 0, y: 0}
   m_AnchorMax: {x: 0, y: 0}
   m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 60, y: 80}
+  m_SizeDelta: {x: 110, y: 150}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &353014887
 MonoBehaviour:
@@ -1070,7 +1070,7 @@ RectTransform:
   m_AnchorMin: {x: 0, y: 0}
   m_AnchorMax: {x: 0, y: 0}
   m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 60, y: 80}
+  m_SizeDelta: {x: 110, y: 150}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &370328148
 MonoBehaviour:
@@ -1833,29 +1833,39 @@ MonoBehaviour:
   vialsText: {fileID: 1101202651}
   drinkButton: {fileID: 668689867}
   vialIcons:
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
-  - {fileID: 0}
+  - {fileID: 75705619}
+  - {fileID: 370328146}
+  - {fileID: 879984846}
+  - {fileID: 353014885}
+  - {fileID: 243233484}
   bloodVials:
   - button: {fileID: 75705621}
+    bottleImage: {fileID: 0}
+    emptySprite: {fileID: -2712605858059028397, guid: 21145dd8ab917474ea105998a0780e3f, type: 3}
     emptyOverlay: {fileID: 744402342}
     visualTransform: {fileID: 75705620}
     canvasGroup: {fileID: 75705624}
   - button: {fileID: 370328148}
+    bottleImage: {fileID: 0}
+    emptySprite: {fileID: -2712605858059028397, guid: 21145dd8ab917474ea105998a0780e3f, type: 3}
     emptyOverlay: {fileID: 1476058484}
     visualTransform: {fileID: 370328147}
     canvasGroup: {fileID: 370328151}
   - button: {fileID: 879984848}
+    bottleImage: {fileID: 0}
+    emptySprite: {fileID: -2712605858059028397, guid: 21145dd8ab917474ea105998a0780e3f, type: 3}
     emptyOverlay: {fileID: 1106211629}
     visualTransform: {fileID: 879984847}
     canvasGroup: {fileID: 879984851}
   - button: {fileID: 353014887}
+    bottleImage: {fileID: 0}
+    emptySprite: {fileID: -2712605858059028397, guid: 21145dd8ab917474ea105998a0780e3f, type: 3}
     emptyOverlay: {fileID: 1462147461}
     visualTransform: {fileID: 353014886}
     canvasGroup: {fileID: 353014890}
   - button: {fileID: 243233486}
+    bottleImage: {fileID: 0}
+    emptySprite: {fileID: -2712605858059028397, guid: 21145dd8ab917474ea105998a0780e3f, type: 3}
     emptyOverlay: {fileID: 1901378749}
     visualTransform: {fileID: 243233485}
     canvasGroup: {fileID: 243233489}
@@ -2704,7 +2714,7 @@ RectTransform:
   m_AnchorMin: {x: 0, y: 0}
   m_AnchorMax: {x: 0, y: 0}
   m_AnchoredPosition: {x: 0, y: 0}
-  m_SizeDelta: {x: 60, y: 80}
+  m_SizeDelta: {x: 110, y: 150}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &879984848
 MonoBehaviour:

@@ -13,6 +13,15 @@ namespace Mourneveil
         [Tooltip("UI Button representing this vial (Image on the Button can show the full bottle).")]
         public Button button;
 
+        // v1.7.1 - Vial sprite swap (full -> empty, without overlay)
+        [Tooltip("Optional: the Image displaying the bottle. Assign if the art is on a child UI Image; otherwise auto-detects.")]
+        public Image bottleImage;
+
+        [Tooltip("Transparent empty-bottle Sprite, shown after this vial has been drunk. Leave null to keep old Empty Overlay behavior.")]
+        public Sprite emptySprite;
+
+        [NonSerialized] public Sprite fullSpriteAtStart;
+
         [Tooltip("Optional child object showing an empty/dimmed vial after drinking. Start inactive. Disable Raycast Target on its Image.")]
         public GameObject emptyOverlay;
 
@@ -288,6 +297,21 @@ namespace Mourneveil
 
                 consumedVials = new bool[totalVials];
                 vialClickActions = new UnityAction[totalVials];
+
+                // Cache the original full sprite BEFORE RestartPrologue() calls RefreshVials().
+                for (int i = 0; i < totalVials; i++)
+                {
+                    BloodVialUI vial = bloodVials[i];
+                    Image image = ResolveVialBottleImage(vial);
+                    vial.fullSpriteAtStart = image != null ? image.sprite : null;
+                    if (vial.emptySprite != null)
+                    {
+                        if (image == null)
+                            Debug.LogWarning("[Mourneveil Prologue] No Image found for Blood Vials element " + i + ". Assign Bottle Image.", this);
+                        // Disabled Buttons must not be dimmed when displaying the empty bottle.
+                        vial.button.transition = Selectable.Transition.None;
+                    }
+                }
 
                 for (int i = 0; i < totalVials; i++)
                 {
@@ -676,6 +700,21 @@ namespace Mourneveil
             }
         }
 
+        // Finds the precise UI Image of the bottle, not necessarily the Button background.
+        private Image ResolveVialBottleImage(BloodVialUI vial)
+        {
+            if (vial == null) return null;
+            if (vial.bottleImage != null) return vial.bottleImage;
+            if (vial.visualTransform != null)
+            {
+                Image childImage = vial.visualTransform.GetComponent<Image>();
+                if (childImage != null) return childImage;
+            }
+            if (vial.button == null) return null;
+            Image buttonImage = vial.button.targetGraphic as Image;
+            return buttonImage != null ? buttonImage : vial.button.GetComponent<Image>();
+        }
+
         private void RefreshVials()
         {
             if (vialsText != null)
@@ -690,8 +729,23 @@ namespace Mourneveil
             {
                 for (int i = 0; i < totalVials; i++)
                 {
-                    if (bloodVials[i] != null && bloodVials[i].emptyOverlay != null)
-                        bloodVials[i].emptyOverlay.SetActive(consumedVials[i]);
+                    BloodVialUI vial = bloodVials[i];
+                    if (vial == null) continue;
+
+                    if (vial.emptySprite != null)
+                    {
+                        Image image = ResolveVialBottleImage(vial);
+                        if (image != null)
+                            image.sprite = consumedVials[i] ? vial.emptySprite : vial.fullSpriteAtStart;
+
+                        // Never stack the old overlay above the new sprite.
+                        if (vial.emptyOverlay != null) vial.emptyOverlay.SetActive(false);
+                    }
+                    else if (vial.emptyOverlay != null)
+                    {
+                        // Backward compatible: unconfigured vials keep the old behavior.
+                        vial.emptyOverlay.SetActive(consumedVials[i]);
+                    }
                 }
             }
             else if (vialIcons != null)
