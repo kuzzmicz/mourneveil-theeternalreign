@@ -230,6 +230,18 @@ namespace Mourneveil
             new PrologueDialogueLine(PrologueSpeaker.Rowan, "There's a park beyond the chapel. Come. We must be careful.")
         };
 
+        // v1.7.2 - The First Thirst: gradual clarity as Lucien drinks.
+        [Header("v1.7.2 - The First Thirst")]
+        [Tooltip("After each vial, gently restore the chapel background brightness (no shaders or postprocessing).")]
+        [SerializeField] private bool enableFirstThirstRecovery = true;
+        [Tooltip("Image component showing Crypt_Background. Usually found automatically by sprite name; drag it here if needed.")]
+        [SerializeField] private Image recoveryBackground;
+        [SerializeField, Range(0.4f, 1f)] private float initialBackgroundBrightness = 0.76f;
+        [SerializeField, Range(0f, 2f)] private float recoveryFadeSeconds = 0.65f;
+        private Color recoveryOriginalBackgroundColor = Color.white;
+        private bool recoveryTintCaptured;
+        private Coroutine recoveryTransition;
+
         private ProloguePhase phase;
         private int vialsRemaining;
         private int totalVials;
@@ -351,6 +363,7 @@ namespace Mourneveil
             if (lucienPortrait != null) lucienPortraitBaseColor = lucienPortrait.color;
             if (rowanPortrait != null) rowanPortraitBaseColor = rowanPortrait.color;
 
+            InitializeFirstThirstRecovery();
             RestartPrologue();
         }
 
@@ -374,6 +387,8 @@ namespace Mourneveil
             RestoreVialVisual();
             ResetAllVialHoverVisuals();
             StopHeartbeat();
+            if (recoveryTintCaptured && recoveryBackground != null)
+                recoveryBackground.color = recoveryOriginalBackgroundColor;
         }
 
         // v0.5: Hover is attached at runtime, so no manual EventTrigger setup is required.
@@ -476,6 +491,89 @@ namespace Mourneveil
             visual.hovered = false;
             if (visual.rect != null) visual.rect.localScale = visual.baseScale;
             if (visual.image != null) visual.image.color = visual.baseColor;
+        }
+
+        // For a UI Image background, restoring its original tint is cheap and
+        // safe: no additional Canvas, raycast layer, shader or save-data field.
+        // If automatic detection misses your chapel art, assign Recovery Background
+        // on _Prologue in Inspector. Keep the UI/vials as separate Images.
+        private void InitializeFirstThirstRecovery()
+        {
+            if (!enableFirstThirstRecovery) return;
+            if (recoveryBackground == null)
+            {
+                Image[] images = FindObjectsByType<Image>(
+                    FindObjectsInactive.Include, FindObjectsSortMode.None);
+                foreach (Image candidate in images)
+                {
+                    if (candidate == null || candidate.gameObject.scene != gameObject.scene)
+                        continue;
+                    string art = candidate.sprite != null ? candidate.sprite.name : "";
+                    if (art.IndexOf("Crypt_Background", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        art.IndexOf("Chapel_Background", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        recoveryBackground = candidate;
+                        break;
+                    }
+                }
+            }
+            if (recoveryBackground == null)
+                Debug.LogWarning("[First Thirst v1.7.2] Background not found automatically. Assign the chapel's background Image to Recovery Background on _Prologue; the rest of the prologue still works.", this);
+            else
+            {
+                recoveryOriginalBackgroundColor = recoveryBackground.color;
+                recoveryTintCaptured = true;
+            }
+        }
+
+        private Color FirstThirstColor(float recoveredFraction)
+        {
+            float brightness = Mathf.Lerp(initialBackgroundBrightness, 1f,
+                Mathf.Clamp01(recoveredFraction));
+            Color original = recoveryOriginalBackgroundColor;
+            return new Color(original.r * brightness,
+                original.g * brightness, original.b * brightness, original.a);
+        }
+
+        private void SetInitialFirstThirstRecovery()
+        {
+            if (recoveryTintCaptured && enableFirstThirstRecovery && recoveryBackground != null)
+                recoveryBackground.color = FirstThirstColor(0f);
+        }
+
+        private void ApplyFirstThirstRecovery(int consumedCount)
+        {
+            if (!enableFirstThirstRecovery || !recoveryTintCaptured || recoveryBackground == null)
+                return;
+            float fraction = (float)consumedCount / Mathf.Max(1, totalVials);
+            if (recoveryTransition != null)
+            {
+                StopCoroutine(recoveryTransition);
+                recoveryTransition = null;
+            }
+            if (reduceMotion || recoveryFadeSeconds <= 0f)
+            {
+                recoveryBackground.color = FirstThirstColor(fraction);
+                return;
+            }
+            recoveryTransition = StartCoroutine(FadeFirstThirstRecovery(fraction));
+        }
+
+        private IEnumerator FadeFirstThirstRecovery(float fraction)
+        {
+            Color from = recoveryBackground.color;
+            Color to = FirstThirstColor(fraction);
+            float elapsed = 0f;
+            while (elapsed < recoveryFadeSeconds && recoveryBackground != null)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                float t = Mathf.SmoothStep(0f, 1f,
+                    Mathf.Clamp01(elapsed / Mathf.Max(0.01f, recoveryFadeSeconds)));
+                recoveryBackground.color = Color.Lerp(from, to, t);
+                yield return null;
+            }
+            if (recoveryBackground != null) recoveryBackground.color = to;
+            recoveryTransition = null;
         }
 
         private void SetNarration(int consumedCount)
@@ -661,6 +759,7 @@ namespace Mourneveil
 
             PlaySound(drinkingSound);
             RefreshVials();
+            ApplyFirstThirstRecovery(consumedCount);
 
             if (memoryFlash != null)
             {
@@ -1115,6 +1214,8 @@ namespace Mourneveil
             if (awakeningCinematic != null)
                 awakeningCinematic.ClearVisuals();
             StopAllCoroutines();
+            recoveryTransition = null; // StopAllCoroutines also stops the previous tint transition.
+            SetInitialFirstThirstRecovery();
             RestoreVialVisual();
             vialAnimationInProgress = false;
             vialAnimation = null;

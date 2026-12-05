@@ -50,7 +50,7 @@ namespace Mourneveil
         private bool pointerHeld;
         private bool skipped;
         private bool playing;
-        private bool inputWarningShown;
+        // The Input System/Legacy Input path is selected at compile time.
 
         private static readonly Color Ink = new Color(0.030f, 0.018f, 0.029f, 1f);
         private static readonly Color Pale = new Color(0.91f, 0.82f, 0.79f, 1f);
@@ -188,27 +188,29 @@ namespace Mourneveil
             SetAlpha(blackVeil, to);
         }
 
+        // v1.7.2 - Native E support with either Unity keyboard backend.
+        // Uses compile-time guards: no hard dependency on the Input System package
+        // in projects still configured for legacy input only.
         private bool HoldingInput()
         {
             if (pointerHeld) return true;
-            // The project may be configured to use the new Input System ONLY.
-            // Mouse/touch on the UI still works in this case; old Input won't.
-            try
-            {
-                return Input.GetKey(KeyCode.E) || Input.GetKey(KeyCode.Return);
-            }
-            catch (InvalidOperationException)
-            {
-                if (!inputWarningShown)
-                {
-                    inputWarningShown = true;
-                    Debug.Log("[Awakening] Legacy keyboard input disabled: use the mouse/touch hold button, or set Active Input Handling to Both.", this);
-                }
-                return false;
-            }
+#if ENABLE_INPUT_SYSTEM
+            UnityEngine.InputSystem.Keyboard keyboard = UnityEngine.InputSystem.Keyboard.current;
+            if (keyboard != null && (keyboard.eKey.isPressed || keyboard.enterKey.isPressed))
+                return true;
+#endif
+#if ENABLE_LEGACY_INPUT_MANAGER
+            if (Input.GetKey(KeyCode.E) || Input.GetKey(KeyCode.Return))
+                return true;
+#endif
+            return false;
         }
 
         public void SetPointerHeld(bool value) { pointerHeld = value; }
+        private void OnApplicationFocus(bool hasFocus)
+        {
+            if (!hasFocus) pointerHeld = false;
+        }
         public void Skip() { if (allowSkip) skipped = true; }
 
         // Called by MourneveilPrologue.RestartPrologue (before StopAllCoroutines).
