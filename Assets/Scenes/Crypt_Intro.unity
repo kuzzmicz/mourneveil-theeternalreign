@@ -1793,6 +1793,7 @@ GameObject:
   - component: {fileID: 613084087}
   - component: {fileID: 613084086}
   - component: {fileID: 613084088}
+  - component: {fileID: 613084089}
   m_Layer: 0
   m_Name: _Prologue
   m_TagString: Untagged
@@ -1961,6 +1962,11 @@ MonoBehaviour:
   useAwakeningCinematicV17: 1
   awakeningCinematic: {fileID: 0}
   useChapelDialogueV17: 1
+  enableFirstThirstRecovery: 1
+  recoveryBackground: {fileID: 0}
+  initialBackgroundBrightness: 0.76
+  recoveryFadeSeconds: 0.65
+  memoryVisions: {fileID: 0}
 --- !u!82 &613084086
 AudioSource:
   m_ObjectHideFlags: 0
@@ -2177,6 +2183,24 @@ MonoBehaviour:
   tableLookSeconds: 2.5
   crossFadeSeconds: 0.75
   allowSkip: 1
+--- !u!114 &613084089
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 613084083}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a478b4cc7430a5f4682d5e42d6e23701, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Mourneveil.MourneveilMemoryVisions
+  showVisions: 1
+  durationSeconds: 2.8
+  fadeInSeconds: 0.25
+  fadeOutSeconds: 0.42
+  finalZoom: 1.055
+  customVisions: []
 --- !u!1 &668689865
 GameObject:
   m_ObjectHideFlags: 0

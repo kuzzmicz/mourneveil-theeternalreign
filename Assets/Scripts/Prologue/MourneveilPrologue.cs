@@ -242,6 +242,10 @@ namespace Mourneveil
         private bool recoveryTintCaptured;
         private Coroutine recoveryTransition;
 
+        // v1.7.3 - Fragments of the Past; visual-only flashbacks after blood vials.
+        [Header("v1.7.3 - Fragments of the Past")]
+        [SerializeField] private MourneveilMemoryVisions memoryVisions;
+
         private ProloguePhase phase;
         private int vialsRemaining;
         private int totalVials;
@@ -761,6 +765,13 @@ namespace Mourneveil
             RefreshVials();
             ApplyFirstThirstRecovery(consumedCount);
 
+            // v1.7.3: optional, non-blocking visual flashback.  All original
+            // narration, sprites, soul effects and hunger remain unchanged.
+            if (memoryVisions == null)
+                memoryVisions = GetComponent<MourneveilMemoryVisions>();
+            if (memoryVisions != null && memoryVisions.isActiveAndEnabled)
+                memoryVisions.PlayVision(consumedCount, reduceMotion);
+
             if (memoryFlash != null)
             {
                 StopCoroutine(memoryFlash);
@@ -1208,6 +1219,12 @@ namespace Mourneveil
                 Debug.LogWarning("[Mourneveil Prologue] Restart is available in Play Mode.", this);
                 return;
             }
+
+            // v1.7.3: immediately dismiss any unfinished visual memory on restart.
+            if (memoryVisions == null)
+                memoryVisions = GetComponent<MourneveilMemoryVisions>();
+            if (memoryVisions != null)
+                memoryVisions.ResetVisions();
 
             if (awakeningCinematic == null)
                 awakeningCinematic = GetComponent<MourneveilAwakeningCinematic>();
