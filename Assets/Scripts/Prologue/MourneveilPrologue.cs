@@ -42,14 +42,20 @@ namespace Mourneveil
         public PrologueSpeaker speaker = PrologueSpeaker.Rowan;
         [TextArea(2, 5)] public string text;
         public DialogueEmotion emotion = DialogueEmotion.Neutral;
+        public bool changeListenerEmotion;
+        public DialogueEmotion listenerEmotion = DialogueEmotion.Neutral;
+        [Min(0f)] public float pauseBefore;
 
         public PrologueDialogueLine() { }
 
-        public PrologueDialogueLine(PrologueSpeaker who, string content, DialogueEmotion expression = DialogueEmotion.Neutral)
+        public PrologueDialogueLine(PrologueSpeaker who, string content, DialogueEmotion expression = DialogueEmotion.Neutral, DialogueEmotion? listener = null, float pause = 0f)
         {
             speaker = who;
             text = content;
             emotion = expression;
+            changeListenerEmotion = listener.HasValue;
+            listenerEmotion = listener.GetValueOrDefault();
+            pauseBefore = pause;
         }
     }
 
@@ -232,6 +238,37 @@ namespace Mourneveil
         [SerializeField] private MourneveilAwakeningCinematic awakeningCinematic;
         [Tooltip("Overrides only spoken dialogue at runtime; original serialized dialogue remains untouched.")]
         [SerializeField] private bool useChapelDialogueV17 = true;
+        [Header("v1.7.6 - Unspoken Truths")]
+        [SerializeField] private bool useUnspokenTruths = true;
+        [SerializeField] private bool enableDialogueHistory = true;
+        [SerializeField, Min(0f)] private float punctuationPause = 0.18f;
+        [SerializeField, Min(0f)] private float sentencePause = 0.32f;
+        private Button historyButton;
+        private TMP_Text historyLabel;
+        private bool historyOpen;
+        private int historyIndex;
+        private int historyLast;
+        private static readonly PrologueDialogueLine[] UnspokenDialogue =
+        {
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "Lucien...? You're awake. I thought I'd lost you.", DialogueEmotion.Relieved, DialogueEmotion.Exhausted),
+            new PrologueDialogueLine(PrologueSpeaker.Lucien, "You... know me?", DialogueEmotion.Confused, DialogueEmotion.Worried),
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "Of course I do. Don't you remember?", DialogueEmotion.Worried, null, 0.45f),
+            new PrologueDialogueLine(PrologueSpeaker.Lucien, "I remember fire. A crest... Nothing that makes sense.", DialogueEmotion.Exhausted, DialogueEmotion.Sad),
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "I see... My name is Rowen. I'm your friend.", DialogueEmotion.Sad, null, 0.55f),
+            new PrologueDialogueLine(PrologueSpeaker.Lucien, "Where are we?", DialogueEmotion.Confused),
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "A mourning chapel, far from the old road. You're safe here.", DialogueEmotion.Neutral),
+            new PrologueDialogueLine(PrologueSpeaker.Lucien, "The bottles. You left them?", DialogueEmotion.Suspicious),
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "Yes. I knew you'd need blood when you woke.", DialogueEmotion.Worried),
+            new PrologueDialogueLine(PrologueSpeaker.Lucien, "And my family? Where is our home?", DialogueEmotion.Confused, DialogueEmotion.Sad),
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "The house fell. Your home was taken.", DialogueEmotion.Sad, null, 0.8f),
+            new PrologueDialogueLine(PrologueSpeaker.Lucien, "Taken? By whom?", DialogueEmotion.Angry, DialogueEmotion.Worried),
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "Hunters came in the night. We cannot return to the castle. Not yet.", DialogueEmotion.Worried),
+            new PrologueDialogueLine(PrologueSpeaker.Lucien, "Why can't I remember any of it?", DialogueEmotion.Exhausted),
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "I don't know. But you don't have to face this alone.", DialogueEmotion.Neutral, null, 0.35f),
+            new PrologueDialogueLine(PrologueSpeaker.Lucien, "I'm still hungry.", DialogueEmotion.Exhausted, DialogueEmotion.Worried),
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "Five bottles were enough to wake you, not sustain you. There's a park beyond the chapel. Come. We must be careful.", DialogueEmotion.Worried)
+        };
+        private PrologueDialogueLine[] ActiveChapelDialogue => useUnspokenTruths ? UnspokenDialogue : ChapelDialogueV17;
         private static readonly PrologueDialogueLine[] ChapelDialogueV17 =
         {
             new PrologueDialogueLine(PrologueSpeaker.Rowan, "Lucien...? Thank the night. You are awake.", DialogueEmotion.Relieved),
@@ -1094,13 +1131,15 @@ namespace Mourneveil
             if (introPanel != null) introPanel.SetActive(false);
             if (interactiveVialsPanel != null) interactiveVialsPanel.SetActive(false);
             friendPanel.SetActive(true);
+            historyOpen = false;
+            EnsureHistoryButton();
             nextDialogueButton.interactable = true;
             ShowDialogueLine();
         }
 
         private int DialogueCount()
         {
-            if (useChapelDialogueV17) return ChapelDialogueV17.Length;
+            if (useChapelDialogueV17) return ActiveChapelDialogue.Length;
             if (useCharacterDialogue && characterDialogue != null && characterDialogue.Length > 0)
                 return characterDialogue.Length;
             return friendDialogue != null ? friendDialogue.Length : 0;
@@ -1108,7 +1147,7 @@ namespace Mourneveil
 
         private string DialogueTextAt(int index)
         {
-            if (useChapelDialogueV17) return ChapelDialogueV17[index].text;
+            if (useChapelDialogueV17) return ActiveChapelDialogue[index].text;
             if (useCharacterDialogue && characterDialogue != null && characterDialogue.Length > 0)
                 return characterDialogue[index] != null ? characterDialogue[index].text : "";
             return friendDialogue[index];
@@ -1116,7 +1155,7 @@ namespace Mourneveil
 
         private PrologueSpeaker SpeakerAt(int index)
         {
-            if (useChapelDialogueV17) return ChapelDialogueV17[index].speaker;
+            if (useChapelDialogueV17) return ActiveChapelDialogue[index].speaker;
             if (useCharacterDialogue && characterDialogue != null && characterDialogue.Length > 0)
                 return characterDialogue[index] != null ? characterDialogue[index].speaker : PrologueSpeaker.Rowan;
             if (legacyDialogueSpeakers != null && index < legacyDialogueSpeakers.Length)
@@ -1126,7 +1165,7 @@ namespace Mourneveil
 
         private DialogueEmotion EmotionAt(int index)
         {
-            if (useChapelDialogueV17) return ChapelDialogueV17[index].emotion;
+            if (useChapelDialogueV17) return ActiveChapelDialogue[index].emotion;
             if (useCharacterDialogue && characterDialogue != null && characterDialogue.Length > 0)
                 return characterDialogue[index] != null ? characterDialogue[index].emotion : DialogueEmotion.Neutral;
             return DialogueEmotion.Neutral;
@@ -1141,6 +1180,7 @@ namespace Mourneveil
             Sprite art = emotionPortraits.Get(lucien ? "Lucien" : "Rowen", emotion);
             if (art == null) art = lucien ? originalLucienPortrait : originalRowenPortrait;
             if (art != null) portrait.sprite = art;
+            portrait.preserveAspect = true;
         }
 
         private void ResetEmotionalPortraits()
@@ -1203,6 +1243,12 @@ namespace Mourneveil
             if (phase != ProloguePhase.Dialogue)
                 return;
 
+            if (historyOpen)
+            {
+                if (historyIndex < historyLast) { historyIndex++; ShowHistoryEntry(); }
+                else CloseHistory();
+                return;
+            }
             if (typingDialogue)
             {
                 if (dialogueTyping != null)
@@ -1243,6 +1289,9 @@ namespace Mourneveil
                 int line = Mathf.Clamp(dialogueIndex, 0, DialogueCount() - 1);
                 friendDialogueText.text = DialogueTextAt(line);
                 ApplyEmotion(SpeakerAt(line), EmotionAt(line));
+                PrologueDialogueLine data = LineDataAt(line);
+                if (data != null && data.changeListenerEmotion)
+                    ApplyEmotion(SpeakerAt(line) == PrologueSpeaker.Lucien ? PrologueSpeaker.Rowan : PrologueSpeaker.Lucien, data.listenerEmotion);
                 UpdateSpeakerVisuals(SpeakerAt(line));
             }
 
@@ -1251,24 +1300,106 @@ namespace Mourneveil
                 dialogueTyping = StartCoroutine(RevealDialogue());
         }
 
+        private PrologueDialogueLine LineDataAt(int index)
+        {
+            if (index < 0 || index >= DialogueCount()) return null;
+            if (useChapelDialogueV17) return ActiveChapelDialogue[index];
+            if (useCharacterDialogue && characterDialogue != null && characterDialogue.Length > 0) return characterDialogue[index];
+            return null;
+        }
+
         private IEnumerator RevealDialogue()
         {
             typingDialogue = true;
             friendDialogueText.maxVisibleCharacters = 0;
             friendDialogueText.ForceMeshUpdate();
             int characterCount = friendDialogueText.textInfo.characterCount;
-            float revealed = 0f;
-
+            PrologueDialogueLine data = LineDataAt(dialogueIndex);
+            float delay = useUnspokenTruths && data != null ? Mathf.Max(0f, data.pauseBefore) : 0f;
+            float interval = 1f / Mathf.Max(10f, dialogueCharactersPerSecond);
+            int revealed = 0;
+            // Yield once so the coroutine handle is assigned even for empty lines.
+            yield return null;
             while (revealed < characterCount)
             {
-                revealed += Mathf.Max(10f, dialogueCharactersPerSecond) * Time.deltaTime;
-                friendDialogueText.maxVisibleCharacters = Mathf.Min(characterCount, Mathf.FloorToInt(revealed));
+                delay -= Time.unscaledDeltaTime;
+                while (delay <= 0f && revealed < characterCount)
+                {
+                    char c = friendDialogueText.textInfo.characterInfo[revealed].character;
+                    revealed++;
+                    friendDialogueText.maxVisibleCharacters = revealed;
+                    delay += interval;
+                    if (useUnspokenTruths)
+                    {
+                        bool repeated = revealed < characterCount && friendDialogueText.textInfo.characterInfo[revealed].character == c;
+                        if (c == ',' || c == ';' || c == ':') delay += punctuationPause;
+                        else if ((c == '.' || c == '?' || c == '!' || c == '…') && !repeated) delay += sentencePause;
+                    }
+                }
                 yield return null;
             }
-
             friendDialogueText.maxVisibleCharacters = int.MaxValue;
             typingDialogue = false;
             dialogueTyping = null;
+        }
+
+        private void EnsureHistoryButton()
+        {
+            if (historyButton != null) { historyButton.gameObject.SetActive(enableDialogueHistory); return; }
+            if (!enableDialogueHistory || !(friendPanel.transform is RectTransform)) return;
+            GameObject go = new GameObject("DialogueHistoryButton", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Button));
+            go.transform.SetParent(friendPanel.transform, false);
+            RectTransform rt = (RectTransform)go.transform;
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 1f);
+            rt.pivot = new Vector2(0.5f, 1f);
+            rt.anchoredPosition = new Vector2(0f, -18f);
+            rt.sizeDelta = new Vector2(210f, 48f);
+            go.GetComponent<Image>().color = new Color(0.16f, 0.06f, 0.08f, 0.95f);
+            historyButton = go.GetComponent<Button>();
+            historyButton.targetGraphic = go.GetComponent<Image>();
+            historyButton.onClick.AddListener(ToggleHistory);
+            GameObject label = new GameObject("Label", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+            label.transform.SetParent(go.transform, false);
+            RectTransform lr = (RectTransform)label.transform;
+            lr.anchorMin = Vector2.zero; lr.anchorMax = Vector2.one;
+            lr.offsetMin = lr.offsetMax = Vector2.zero;
+            historyLabel = label.GetComponent<TextMeshProUGUI>();
+            historyLabel.font = friendDialogueText.font;
+            historyLabel.fontSize = 23f;
+            historyLabel.alignment = TextAlignmentOptions.Center;
+            historyLabel.color = new Color(0.94f, 0.83f, 0.76f);
+            historyLabel.raycastTarget = false;
+            historyLabel.text = "History";
+        }
+
+        private void ToggleHistory()
+        {
+            if (phase != ProloguePhase.Dialogue || !enableDialogueHistory) return;
+            if (historyOpen) { CloseHistory(); return; }
+            // Do not expose an unread or partly revealed line.
+            historyLast = Mathf.Min(dialogueIndex - (typingDialogue ? 1 : 0), DialogueCount() - 1);
+            if (historyLast < 0) return;
+            if (dialogueTyping != null) StopCoroutine(dialogueTyping);
+            dialogueTyping = null;
+            typingDialogue = false;
+            historyOpen = true;
+            historyIndex = 0;
+            ShowHistoryEntry();
+        }
+
+        private void ShowHistoryEntry()
+        {
+            if (historyLabel != null) historyLabel.text = "Return to dialogue";
+            friendDialogueText.maxVisibleCharacters = int.MaxValue;
+            friendDialogueText.text = "[History " + (historyIndex + 1) + "/" + (historyLast + 1) + "]\n" + DialogueTextAt(historyIndex);
+            UpdateSpeakerVisuals(SpeakerAt(historyIndex));
+        }
+
+        private void CloseHistory()
+        {
+            historyOpen = false;
+            if (historyLabel != null) historyLabel.text = "History";
+            ShowDialogueLine();
         }
 
         private void FinishPrologue()
@@ -1361,6 +1492,8 @@ namespace Mourneveil
             if (shakeTarget != null)
                 shakeTarget.anchoredPosition = shakeOriginalPosition;
 
+            historyOpen = false;
+            if (historyLabel != null) historyLabel.text = "History";
             phase = ProloguePhase.Drinking;
             vialsRemaining = totalVials;
             dialogueIndex = 0;
