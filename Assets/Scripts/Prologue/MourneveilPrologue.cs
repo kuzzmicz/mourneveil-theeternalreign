@@ -268,7 +268,9 @@ namespace Mourneveil
             new PrologueDialogueLine(PrologueSpeaker.Lucien, "Why can't I remember any of it?", DialogueEmotion.Exhausted),
             new PrologueDialogueLine(PrologueSpeaker.Rowan, "I don't know. But you don't have to face this alone.", DialogueEmotion.Neutral, null, 0.35f),
             new PrologueDialogueLine(PrologueSpeaker.Lucien, "I'm still hungry.", DialogueEmotion.Exhausted, DialogueEmotion.Worried),
-            new PrologueDialogueLine(PrologueSpeaker.Rowan, "Five bottles were enough to wake you, not sustain you. There's a park beyond the chapel. Come. We must be careful.", DialogueEmotion.Worried)
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "Five bottles were enough to wake you, not sustain you. There’s a park beyond the chapel. Come. We must be careful.", DialogueEmotion.Worried),
+            new PrologueDialogueLine(PrologueSpeaker.Lucien, "And if I lose control?", DialogueEmotion.Confused, DialogueEmotion.Worried),
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "Then remember this: hunger is not a command. You still have a choice.", DialogueEmotion.Neutral, DialogueEmotion.Neutral, 0.4f)
         };
         private PrologueDialogueLine[] ActiveChapelDialogue => useUnspokenTruths ? UnspokenDialogue : ChapelDialogueV17;
         private static readonly PrologueDialogueLine[] ChapelDialogueV17 =
@@ -435,6 +437,7 @@ namespace Mourneveil
 
         private void OnDestroy()
         {
+            ClearExitOverlay();
             emotionPortraits.Dispose();
             if (drinkButton != null)
                 drinkButton.onClick.RemoveListener(DrinkFromVial);
@@ -1532,18 +1535,113 @@ namespace Mourneveil
                 UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(null);
         }
 
+        [Header("v1.8.0 - Into the Night")]
+        [SerializeField] private bool useIntoTheNight = true;
+        [SerializeField, Min(0f)] private float exitFadeSeconds = 1.1f;
+        [SerializeField, Min(0f)] private float chapterHoldSeconds = 2.8f;
+        [SerializeField] private Sprite chapelExitArt;
+        [SerializeField] private AudioClip chapelDoorSound;
+        [SerializeField] private AudioClip nightWindSound;
+        [SerializeField] private AudioClip exitFootstepsSound;
+        private GameObject exitOverlay;
+        private AudioSource exitAudio;
+        private Coroutine exitSequence;
+
         private void FinishPrologue()
         {
             CloseHistory();
             phase = ProloguePhase.Finished;
+            nextDialogueButton.interactable = false;
+            if (historyButton != null) historyButton.interactable = false;
+            if (useIntoTheNight && friendPanel.GetComponentInParent<Canvas>() != null)
+                exitSequence = StartCoroutine(IntoTheNight());
+            else ShowHuntPanel();
+        }
+
+        private void ShowHuntPanel()
+        {
             friendPanel.SetActive(false);
             endPanel.SetActive(true);
             if (endText != null)
+                endText.text = "CHAPTER I - THE FIRST HUNT\n\nEven the gentlest soul must face its hunger.";
+        }
+
+        private IEnumerator ExitFade(CanvasGroup group, float from, float to)
+        {
+            group.alpha = from;
+            float duration = reduceMotion ? 0f : exitFadeSeconds;
+            float elapsed = 0f;
+            while (elapsed < duration)
             {
-                endText.text = "CHAPTER II - THE FIRST HUNT\n\n" +
-                    "The last heir of Mourneveil must feed.\n" +
-                    "To be continued...";
+                elapsed += Time.unscaledDeltaTime;
+                group.alpha = Mathf.Lerp(from, to, Mathf.Clamp01(elapsed / duration));
+                yield return null;
             }
+            group.alpha = to;
+        }
+
+        private IEnumerator IntoTheNight()
+        {
+            Canvas canvas = friendPanel.GetComponentInParent<Canvas>().rootCanvas;
+            var root = HistoryRect("IntoTheNightOverlay", canvas.transform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            exitOverlay = root.gameObject;
+            root.SetAsLastSibling();
+            HistoryImage(root, Color.black, true);
+            var group = root.gameObject.AddComponent<CanvasGroup>();
+            exitAudio = root.gameObject.AddComponent<AudioSource>();
+            exitAudio.playOnAwake = false;
+            exitAudio.spatialBlend = 0f;
+            group.alpha = 0f;
+            yield return ExitFade(group, 0f, 1f);
+            friendPanel.SetActive(false);
+
+            var visual = HistoryRect("ExitArt", root, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            if (chapelExitArt != null)
+            {
+                var art = HistoryImage(visual, Color.white);
+                art.sprite = chapelExitArt;
+                art.preserveAspect = true;
+            }
+            var caption = HistoryText(HistoryRect("ExitCaption", root, new Vector2(.12f,.08f), new Vector2(.88f,.23f), Vector2.zero, Vector2.zero),
+                "Beyond the chapel, the night awaits.", 34f, new Color(.88f,.76f,.69f));
+            caption.alignment = TextAlignmentOptions.Center;
+            if (chapelDoorSound != null) exitAudio.PlayOneShot(chapelDoorSound, .7f);
+            if (nightWindSound != null) exitAudio.PlayOneShot(nightWindSound, .45f);
+            yield return new WaitForSecondsRealtime(1.1f);
+            if (exitFootstepsSound != null) exitAudio.PlayOneShot(exitFootstepsSound, .65f);
+            yield return new WaitForSecondsRealtime(.9f);
+            visual.gameObject.SetActive(false);
+            caption.gameObject.SetActive(false);
+
+            var chapter = HistoryText(HistoryRect("Chapter", root, new Vector2(.1f,.60f), new Vector2(.9f,.72f), Vector2.zero, Vector2.zero),
+                "C H A P T E R   I", 30f, new Color(.66f,.49f,.42f));
+            chapter.alignment = TextAlignmentOptions.Center;
+            var title = HistoryText(HistoryRect("Title", root, new Vector2(.08f,.40f), new Vector2(.92f,.60f), Vector2.zero, Vector2.zero),
+                "The First Hunt", 66f, new Color(.91f,.80f,.72f));
+            title.alignment = TextAlignmentOptions.Center;
+            var motto = HistoryText(HistoryRect("Motto", root, new Vector2(.08f,.27f), new Vector2(.92f,.40f), Vector2.zero, Vector2.zero),
+                "Even the gentlest soul must face its hunger.", 28f, new Color(.70f,.56f,.50f));
+            motto.alignment = TextAlignmentOptions.Center;
+            motto.fontStyle = FontStyles.Italic;
+            yield return new WaitForSecondsRealtime(chapterHoldSeconds);
+            chapter.gameObject.SetActive(false);
+            title.gameObject.SetActive(false);
+            motto.gameObject.SetActive(false);
+            ShowHuntPanel();
+            yield return ExitFade(group, 1f, 0f);
+            ClearExitOverlay();
+            exitSequence = null;
+        }
+
+        private void ClearExitOverlay()
+        {
+            if (exitOverlay != null)
+            {
+                exitOverlay.SetActive(false);
+                Destroy(exitOverlay);
+            }
+            exitOverlay = null;
+            exitAudio = null;
         }
 
         private void PlaySound(AudioClip clip)
@@ -1602,6 +1700,8 @@ namespace Mourneveil
             if (awakeningCinematic != null)
                 awakeningCinematic.ClearVisuals();
             StopAllCoroutines();
+            exitSequence = null;
+            ClearExitOverlay();
             recoveryTransition = null; // StopAllCoroutines also stops the previous tint transition.
             SetInitialFirstThirstRecovery();
             RestoreVialVisual();
