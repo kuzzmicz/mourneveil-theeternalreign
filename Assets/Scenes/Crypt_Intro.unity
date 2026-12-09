@@ -2020,6 +2020,8 @@ MonoBehaviour:
   useIntoTheNight: 1
   exitFadeSeconds: 1.1
   chapterHoldSeconds: 2.8
+  chapterHuntButtonSource: {fileID: 122209385}
+  chapterButtonFadeSeconds: 0.6
   chapelExitArt: {fileID: 0}
   chapelDoorSound: {fileID: 0}
   nightWindSound: {fileID: 0}
