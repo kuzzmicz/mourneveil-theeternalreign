@@ -1617,6 +1617,10 @@ namespace Mourneveil
         [SerializeField] private bool useIntoTheNight = true;
         [SerializeField, Min(0f)] private float exitFadeSeconds = 1.1f;
         [SerializeField, Min(0f)] private float chapterHoldSeconds = 2.8f;
+        [Header("v1.8.2 - Chapter Card Polish")]
+        [Tooltip("Optional: assign the existing Begin the First Hunt button from End Panel. Auto-detects if empty.")]
+        [SerializeField] private Button chapterHuntButtonSource;
+        [SerializeField, Min(0f)] private float chapterButtonFadeSeconds = .6f;
         [SerializeField] private Sprite chapelExitArt;
         [SerializeField] private AudioClip chapelDoorSound;
         [SerializeField] private AudioClip nightWindSound;
@@ -1701,13 +1705,68 @@ namespace Mourneveil
                 "Even the gentlest soul must face its hunger.", 28f, new Color(.70f,.56f,.50f));
             motto.alignment = TextAlignmentOptions.Center;
             motto.fontStyle = FontStyles.Italic;
+            // Keep the chapter card visible. Reuse the existing button art and action.
+            Button source = chapterHuntButtonSource;
+            if (source == null && endPanel != null)
+            {
+                var candidates = endPanel.GetComponentsInChildren<Button>(true);
+                foreach (var candidate in candidates)
+                {
+                    var label = candidate.GetComponentInChildren<TMP_Text>(true);
+                    if (label != null && label.text.IndexOf("First Hunt", StringComparison.OrdinalIgnoreCase) >= 0)
+                    { source = candidate; break; }
+                }
+                if (source == null && candidates.Length == 1) source = candidates[0];
+            }
+            if (source == null)
+            {
+                Debug.LogWarning("[Mourneveil] Assign Chapter Hunt Button Source. Using legacy end panel.", this);
+                ShowHuntPanel();
+                yield return ExitFade(group, 1f, 0f);
+                ClearExitOverlay();
+                exitSequence = null;
+                yield break;
+            }
+
+            var slot = HistoryRect("ChapterHuntButtonSlot", root, new Vector2(.35f,.13f),
+                new Vector2(.65f,.22f), Vector2.zero, Vector2.zero);
+            var button = Instantiate(source, slot, false);
+            button.gameObject.name = "BeginTheFirstHunt";
+            var rt = (RectTransform)button.transform;
+            rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+            rt.localScale = Vector3.one; rt.localRotation = Quaternion.identity;
+            // Forward to the original event, including runtime listeners; never invoke twice.
+            button.onClick = new Button.ButtonClickedEvent();
+            button.interactable = false;
+            var buttonGroup = button.GetComponent<CanvasGroup>();
+            if (buttonGroup == null) buttonGroup = button.gameObject.AddComponent<CanvasGroup>();
+            buttonGroup.alpha = 0f;
+            buttonGroup.interactable = false;
+            buttonGroup.blocksRaycasts = false;
+            button.gameObject.SetActive(true);
+            bool launched = false;
+            button.onClick.AddListener(() =>
+            {
+                if (launched || source == null) return;
+                launched = true;
+                button.interactable = false;
+                buttonGroup.blocksRaycasts = false;
+                source.onClick.Invoke();
+            });
             yield return new WaitForSecondsRealtime(chapterHoldSeconds);
-            chapter.gameObject.SetActive(false);
-            title.gameObject.SetActive(false);
-            motto.gameObject.SetActive(false);
-            ShowHuntPanel();
-            yield return ExitFade(group, 1f, 0f);
-            ClearExitOverlay();
+            float fade = reduceMotion ? 0f : chapterButtonFadeSeconds;
+            float elapsed = 0f;
+            while (elapsed < fade)
+            {
+                elapsed += Time.unscaledDeltaTime;
+                buttonGroup.alpha = Mathf.Clamp01(elapsed / fade);
+                yield return null;
+            }
+            buttonGroup.alpha = 1f;
+            buttonGroup.interactable = true;
+            buttonGroup.blocksRaycasts = true;
+            button.interactable = true;
             exitSequence = null;
         }
 
