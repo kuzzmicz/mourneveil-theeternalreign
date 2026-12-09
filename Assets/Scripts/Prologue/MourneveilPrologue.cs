@@ -246,8 +246,10 @@ namespace Mourneveil
         private Button historyButton;
         private TMP_Text historyLabel;
         private bool historyOpen;
-        private int historyIndex;
-        private int historyLast;
+        private GameObject historyOverlay;
+        private ScrollRect historyScroll;
+        private RectTransform historyContent;
+        private bool historyNextWasInteractable;
         private static readonly PrologueDialogueLine[] UnspokenDialogue =
         {
             new PrologueDialogueLine(PrologueSpeaker.Rowan, "Lucien...? You're awake. I thought I'd lost you.", DialogueEmotion.Relieved, DialogueEmotion.Exhausted),
@@ -1131,7 +1133,7 @@ namespace Mourneveil
             if (introPanel != null) introPanel.SetActive(false);
             if (interactiveVialsPanel != null) interactiveVialsPanel.SetActive(false);
             friendPanel.SetActive(true);
-            historyOpen = false;
+            CloseHistory();
             EnsureHistoryButton();
             nextDialogueButton.interactable = true;
             ShowDialogueLine();
@@ -1243,12 +1245,7 @@ namespace Mourneveil
             if (phase != ProloguePhase.Dialogue)
                 return;
 
-            if (historyOpen)
-            {
-                if (historyIndex < historyLast) { historyIndex++; ShowHistoryEntry(); }
-                else CloseHistory();
-                return;
-            }
+            if (historyOpen) return;
             if (typingDialogue)
             {
                 if (dialogueTyping != null)
@@ -1322,6 +1319,7 @@ namespace Mourneveil
             yield return null;
             while (revealed < characterCount)
             {
+                if (historyOpen) { yield return null; continue; }
                 delay -= Time.unscaledDeltaTime;
                 while (delay <= 0f && revealed < characterCount)
                 {
@@ -1372,38 +1370,171 @@ namespace Mourneveil
             historyLabel.text = "History";
         }
 
+        // v1.7.7: independent, modal dialogue backlog. No changes to the live line.
+        private RectTransform HistoryRect(string name, Transform parent, Vector2 min, Vector2 max,
+            Vector2 offsetMin, Vector2 offsetMax)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var rt = (RectTransform)go.transform;
+            rt.anchorMin = min; rt.anchorMax = max;
+            rt.offsetMin = offsetMin; rt.offsetMax = offsetMax;
+            return rt;
+        }
+
+        private Image HistoryImage(RectTransform rt, Color color, bool raycast = false)
+        {
+            var image = rt.gameObject.AddComponent<Image>();
+            image.color = color;
+            image.raycastTarget = raycast;
+            return image;
+        }
+
+        private TextMeshProUGUI HistoryText(RectTransform rt, string text, float size, Color color)
+        {
+            var label = rt.gameObject.AddComponent<TextMeshProUGUI>();
+            label.font = friendDialogueText.font;
+            label.fontSize = size;
+            label.color = color;
+            label.richText = false;
+            label.raycastTarget = false;
+            label.text = text ?? string.Empty;
+            return label;
+        }
+
+        private void EnsureHistoryOverlay()
+        {
+            if (historyOverlay != null) return;
+            var root = HistoryRect("DialogueHistoryOverlay", friendPanel.transform,
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            historyOverlay = root.gameObject;
+            HistoryImage(root, new Color(0.035f, 0.015f, 0.025f, 0.84f), true);
+            var frame = HistoryRect("ChronicleFrame", root, new Vector2(.12f,.09f),
+                new Vector2(.88f,.91f), Vector2.zero, Vector2.zero);
+            HistoryImage(frame, new Color(.46f,.29f,.29f), true);
+            var panel = HistoryRect("Chronicle", frame, Vector2.zero, Vector2.one,
+                new Vector2(2,2), new Vector2(-2,-2));
+            HistoryImage(panel, new Color(.13f,.075f,.095f), true);
+            var heading = HistoryRect("Title", panel, new Vector2(0, .88f), Vector2.one,
+                new Vector2(28,0), new Vector2(-28,-8));
+            var title = HistoryText(heading, "Echoes of Conversation", 34, new Color(.91f,.76f,.65f));
+            title.alignment = TextAlignmentOptions.MidlineLeft;
+            title.enableAutoSizing = true; title.fontSizeMin = 16; title.fontSizeMax = 34;
+            var line = HistoryRect("HeaderRule", panel, new Vector2(0,.88f), new Vector2(1,.88f),
+                new Vector2(26,-1), new Vector2(-26,1));
+            HistoryImage(line, new Color(.40f,.25f,.28f));
+
+            var scroll = HistoryRect("Scroll", panel, new Vector2(0,.15f), new Vector2(1,.88f),
+                new Vector2(25,10), new Vector2(-25,-12));
+            historyScroll = scroll.gameObject.AddComponent<ScrollRect>();
+            var viewport = HistoryRect("Viewport", scroll, Vector2.zero, Vector2.one,
+                Vector2.zero, new Vector2(-12,0));
+            HistoryImage(viewport, new Color(0,0,0,0), true);
+            viewport.gameObject.AddComponent<RectMask2D>();
+            historyContent = HistoryRect("Entries", viewport, new Vector2(0,1), new Vector2(1,1),
+                Vector2.zero, Vector2.zero);
+            historyContent.pivot = new Vector2(.5f,1);
+            historyContent.anchoredPosition = Vector2.zero;
+            var layout = historyContent.gameObject.AddComponent<VerticalLayoutGroup>();
+            layout.padding = new RectOffset(8,12,8,12);
+            layout.spacing = 12;
+            layout.childControlWidth = true; layout.childControlHeight = true;
+            layout.childForceExpandWidth = true; layout.childForceExpandHeight = false;
+            var fitter = historyContent.gameObject.AddComponent<ContentSizeFitter>();
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            historyScroll.viewport = viewport; historyScroll.content = historyContent;
+            historyScroll.horizontal = false; historyScroll.vertical = true;
+            historyScroll.movementType = ScrollRect.MovementType.Clamped;
+            historyScroll.scrollSensitivity = 35f;
+
+            var bar = HistoryRect("Scrollbar", scroll, new Vector2(1,0), Vector2.one,
+                new Vector2(-8,0), Vector2.zero);
+            HistoryImage(bar, new Color(.22f,.13f,.16f), true);
+            var area = HistoryRect("SlidingArea", bar, Vector2.zero, Vector2.one,
+                Vector2.zero, Vector2.zero);
+            var handle = HistoryRect("Handle", area, Vector2.zero, Vector2.one,
+                Vector2.zero, Vector2.zero);
+            var handleImage = HistoryImage(handle, new Color(.65f,.43f,.39f), true);
+            var scrollbar = bar.gameObject.AddComponent<Scrollbar>();
+            scrollbar.handleRect = handle; scrollbar.targetGraphic = handleImage;
+            scrollbar.direction = Scrollbar.Direction.BottomToTop;
+            historyScroll.verticalScrollbar = scrollbar;
+
+            var close = HistoryRect("ReturnButton", panel, new Vector2(.23f,.025f),
+                new Vector2(.77f,.125f), Vector2.zero, Vector2.zero);
+            var closeImage = HistoryImage(close, new Color(.29f,.12f,.17f), true);
+            var button = close.gameObject.AddComponent<Button>(); button.targetGraphic = closeImage;
+            button.onClick.AddListener(CloseHistory);
+            var closeText = HistoryText(HistoryRect("Label", close, Vector2.zero, Vector2.one,
+                new Vector2(8,0), new Vector2(-8,0)), "Return to dialogue", 24, new Color(.94f,.83f,.76f));
+            closeText.alignment = TextAlignmentOptions.Center;
+            closeText.enableAutoSizing = true; closeText.fontSizeMin = 12; closeText.fontSizeMax = 24;
+            historyOverlay.SetActive(false);
+        }
+
+        private void AddHistoryEntry(int index)
+        {
+            bool lucien = SpeakerAt(index) == PrologueSpeaker.Lucien;
+            var name = HistoryRect("Speaker", historyContent, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            var nameText = HistoryText(name, lucien ? "Lucien" : "Rowen", 26,
+                lucien ? new Color(.73f,.73f,.82f) : new Color(.83f,.60f,.50f));
+            nameText.fontStyle = FontStyles.Bold;
+            var body = HistoryRect("Line", historyContent, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            var bodyText = HistoryText(body, DialogueTextAt(index), 25, new Color(.90f,.85f,.82f));
+            bodyText.overflowMode = TextOverflowModes.Overflow;
+            var divider = HistoryRect("Divider", historyContent, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            HistoryImage(divider, new Color(.32f,.20f,.23f));
+            divider.gameObject.AddComponent<LayoutElement>().preferredHeight = 1f;
+        }
+
         private void ToggleHistory()
         {
             if (phase != ProloguePhase.Dialogue || !enableDialogueHistory) return;
             if (historyOpen) { CloseHistory(); return; }
-            // Do not expose an unread or partly revealed line.
-            historyLast = Mathf.Min(dialogueIndex - (typingDialogue ? 1 : 0), DialogueCount() - 1);
-            if (historyLast < 0) return;
-            if (dialogueTyping != null) StopCoroutine(dialogueTyping);
-            dialogueTyping = null;
-            typingDialogue = false;
+            int last = Mathf.Min(dialogueIndex - (typingDialogue ? 1 : 0), DialogueCount() - 1);
+            EnsureHistoryOverlay();
+            for (int i = historyContent.childCount - 1; i >= 0; i--)
+            {
+                var child = historyContent.GetChild(i).gameObject;
+                child.SetActive(false);
+                child.transform.SetParent(null, false);
+                Destroy(child);
+            }
+            if (last < 0)
+            {
+                var empty = HistoryRect("Empty", historyContent, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+                HistoryText(empty, "No completed dialogue yet.", 25, new Color(.90f,.85f,.82f));
+            }
+            else for (int i = 0; i <= last; i++) AddHistoryEntry(i);
             historyOpen = true;
-            historyIndex = 0;
-            ShowHistoryEntry();
-        }
-
-        private void ShowHistoryEntry()
-        {
-            if (historyLabel != null) historyLabel.text = "Return to dialogue";
-            friendDialogueText.maxVisibleCharacters = int.MaxValue;
-            friendDialogueText.text = "[History " + (historyIndex + 1) + "/" + (historyLast + 1) + "]\n" + DialogueTextAt(historyIndex);
-            UpdateSpeakerVisuals(SpeakerAt(historyIndex));
+            historyNextWasInteractable = nextDialogueButton.interactable;
+            nextDialogueButton.interactable = false;
+            historyButton.interactable = false;
+            historyOverlay.transform.SetAsLastSibling();
+            historyOverlay.SetActive(true);
+            if (UnityEngine.EventSystems.EventSystem.current != null)
+                UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(null);
+            Canvas.ForceUpdateCanvases();
+            LayoutRebuilder.ForceRebuildLayoutImmediate(historyContent);
+            Canvas.ForceUpdateCanvases();
+            historyScroll.StopMovement();
+            historyScroll.verticalNormalizedPosition = 0f;
         }
 
         private void CloseHistory()
         {
+            if (historyOpen && nextDialogueButton != null)
+                nextDialogueButton.interactable = historyNextWasInteractable;
             historyOpen = false;
-            if (historyLabel != null) historyLabel.text = "History";
-            ShowDialogueLine();
+            if (historyButton != null) historyButton.interactable = true;
+            if (historyOverlay != null) historyOverlay.SetActive(false);
+            if (UnityEngine.EventSystems.EventSystem.current != null)
+                UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(null);
         }
 
         private void FinishPrologue()
         {
+            CloseHistory();
             phase = ProloguePhase.Finished;
             friendPanel.SetActive(false);
             endPanel.SetActive(true);
@@ -1492,8 +1623,7 @@ namespace Mourneveil
             if (shakeTarget != null)
                 shakeTarget.anchoredPosition = shakeOriginalPosition;
 
-            historyOpen = false;
-            if (historyLabel != null) historyLabel.text = "History";
+            CloseHistory();
             phase = ProloguePhase.Drinking;
             vialsRemaining = totalVials;
             dialogueIndex = 0;
