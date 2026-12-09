@@ -50,6 +50,7 @@ namespace Mourneveil
         private TMP_Text caption;
         private RectTransform artworkRect;
         private Coroutine sequence;
+        public bool IsPlaying => overlayObject != null && overlayObject.activeSelf && isActiveAndEnabled;
 
         public void PlayVision(int consumedCount, bool reduceMotion)
         {
@@ -83,7 +84,7 @@ namespace Mourneveil
             caption.text = Captions[index];
             overlayObject.SetActive(true);
             overlayGroup.alpha = 0f;
-            overlayGroup.blocksRaycasts = false;  // Does not steal clicks from existing vial buttons.
+            overlayGroup.blocksRaycasts = true;
             overlayGroup.interactable = false;
             artworkRect.localScale = Vector3.one;
             sequence = StartCoroutine(AnimateVision(reduceMotion));
@@ -140,7 +141,7 @@ namespace Mourneveil
             if (overlayObject != null) return;
 
             overlayObject = new GameObject("Memory_Visions_Runtime", typeof(RectTransform),
-                typeof(Canvas), typeof(CanvasScaler), typeof(CanvasGroup));
+                typeof(Canvas), typeof(CanvasScaler), typeof(CanvasGroup), typeof(GraphicRaycaster));
             Canvas canvas = overlayObject.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.overrideSorting = true;
@@ -161,6 +162,7 @@ namespace Mourneveil
             Image backdrop = CreateImage(parent, "Memory_Darkness",
                 new Color(0.018f, 0.008f, 0.017f, 1f));
             Stretch(backdrop.rectTransform);
+            backdrop.raycastTarget = true;
 
             GameObject artworkObject = new GameObject("Memory_Image", typeof(RectTransform), typeof(RawImage));
             artworkObject.transform.SetParent(parent, false);

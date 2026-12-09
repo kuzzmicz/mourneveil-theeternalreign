@@ -1842,31 +1842,31 @@ MonoBehaviour:
   bloodVials:
   - button: {fileID: 75705621}
     bottleImage: {fileID: 0}
-    emptySprite: {fileID: -2712605858059028397, guid: 21145dd8ab917474ea105998a0780e3f, type: 3}
+    emptySprite: {fileID: 21300000, guid: 21145dd8ab917474ea105998a0780e3f, type: 3}
     emptyOverlay: {fileID: 744402342}
     visualTransform: {fileID: 75705620}
     canvasGroup: {fileID: 75705624}
   - button: {fileID: 370328148}
     bottleImage: {fileID: 0}
-    emptySprite: {fileID: -2712605858059028397, guid: 21145dd8ab917474ea105998a0780e3f, type: 3}
+    emptySprite: {fileID: 21300000, guid: 21145dd8ab917474ea105998a0780e3f, type: 3}
     emptyOverlay: {fileID: 1476058484}
     visualTransform: {fileID: 370328147}
     canvasGroup: {fileID: 370328151}
   - button: {fileID: 879984848}
     bottleImage: {fileID: 0}
-    emptySprite: {fileID: -2712605858059028397, guid: 21145dd8ab917474ea105998a0780e3f, type: 3}
+    emptySprite: {fileID: 21300000, guid: 21145dd8ab917474ea105998a0780e3f, type: 3}
     emptyOverlay: {fileID: 1106211629}
     visualTransform: {fileID: 879984847}
     canvasGroup: {fileID: 879984851}
   - button: {fileID: 353014887}
     bottleImage: {fileID: 0}
-    emptySprite: {fileID: -2712605858059028397, guid: 21145dd8ab917474ea105998a0780e3f, type: 3}
+    emptySprite: {fileID: 21300000, guid: 21145dd8ab917474ea105998a0780e3f, type: 3}
     emptyOverlay: {fileID: 1462147461}
     visualTransform: {fileID: 353014886}
     canvasGroup: {fileID: 353014890}
   - button: {fileID: 243233486}
     bottleImage: {fileID: 0}
-    emptySprite: {fileID: -2712605858059028397, guid: 21145dd8ab917474ea105998a0780e3f, type: 3}
+    emptySprite: {fileID: 21300000, guid: 21145dd8ab917474ea105998a0780e3f, type: 3}
     emptyOverlay: {fileID: 1901378749}
     visualTransform: {fileID: 243233485}
     canvasGroup: {fileID: 243233489}
@@ -1915,30 +1915,57 @@ MonoBehaviour:
   - speaker: 1
     text: Lucien...? Thank the night. I was afraid you would never wake.
     emotion: 0
+    changeListenerEmotion: 0
+    listenerEmotion: 0
+    pauseBefore: 0
   - speaker: 0
     text: Who are you...?
     emotion: 0
+    changeListenerEmotion: 0
+    listenerEmotion: 0
+    pauseBefore: 0
   - speaker: 1
     text: Rowan. I left those bottles for you. I knew you would be starving.
     emotion: 0
+    changeListenerEmotion: 0
+    listenerEmotion: 0
+    pauseBefore: 0
   - speaker: 0
     text: Mourneveil... I remember fire. My family...
     emotion: 0
+    changeListenerEmotion: 0
+    listenerEmotion: 0
+    pauseBefore: 0
   - speaker: 1
     text: The hunters came. Your family... they're gone.
     emotion: 0
+    changeListenerEmotion: 0
+    listenerEmotion: 0
+    pauseBefore: 0
   - speaker: 0
     text: And you? Why did you come back for me?
     emotion: 0
+    changeListenerEmotion: 0
+    listenerEmotion: 0
+    pauseBefore: 0
   - speaker: 1
     text: Because you're my friend. The last heir must survive.
     emotion: 0
+    changeListenerEmotion: 0
+    listenerEmotion: 0
+    pauseBefore: 0
   - speaker: 0
     text: I need more blood.
     emotion: 0
+    changeListenerEmotion: 0
+    listenerEmotion: 0
+    pauseBefore: 0
   - speaker: 1
     text: Then come. There's a park nearby. We must be careful.
     emotion: 0
+    changeListenerEmotion: 0
+    listenerEmotion: 0
+    pauseBefore: 0
   legacyDialogueSpeakers: 010000000100000001000000010000000100000001000000i
   endPanel: {fileID: 856061857}
   endText: {fileID: 1549080676}
@@ -1979,11 +2006,24 @@ MonoBehaviour:
   useAwakeningCinematicV17: 1
   awakeningCinematic: {fileID: 0}
   useChapelDialogueV17: 1
+  useUnspokenTruths: 1
+  enableDialogueHistory: 1
+  punctuationPause: 0.18
+  sentencePause: 0.32
   enableFirstThirstRecovery: 1
   recoveryBackground: {fileID: 0}
   initialBackgroundBrightness: 0.76
   recoveryFadeSeconds: 0.65
   memoryVisions: {fileID: 0}
+  showLegacyMemoryTextAfterVision: 0
+  dialogueClickArea: {fileID: 1784566484}
+  useIntoTheNight: 1
+  exitFadeSeconds: 1.1
+  chapterHoldSeconds: 2.8
+  chapelExitArt: {fileID: 0}
+  chapelDoorSound: {fileID: 0}
+  nightWindSound: {fileID: 0}
+  exitFootstepsSound: {fileID: 0}
 --- !u!82 &613084086
 AudioSource:
   m_ObjectHideFlags: 0
