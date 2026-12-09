@@ -316,6 +316,15 @@ namespace Mourneveil
         private bool openingFadeInProgress;
         private bool typingDialogue;
         private bool vialAnimationInProgress;
+        private bool memorySequenceInProgress;
+        [Header("v1.8.1 - Prologue polish")]
+        [SerializeField] private bool showLegacyMemoryTextAfterVision = false;
+        [Tooltip("Optional dialogue box background Image. If empty, the dialogue text area itself is clickable.")]
+        [SerializeField] private Graphic dialogueClickArea;
+        private UnityEngine.EventSystems.EventTrigger dialogueClickTrigger;
+        private UnityEngine.EventSystems.EventTrigger.Entry dialogueClickEntry;
+        private readonly System.Collections.Generic.List<RectTransform> shakingRects = new System.Collections.Generic.List<RectTransform>();
+        private readonly System.Collections.Generic.List<Vector2> shakingOrigins = new System.Collections.Generic.List<Vector2>();
         private Coroutine vialAnimation;
         private Coroutine portraitTransition;
         private RectTransform animatedVialTransform;
@@ -417,6 +426,7 @@ namespace Mourneveil
             }
 
             nextDialogueButton.onClick.AddListener(NextDialogue);
+            SetupDialogueClickArea();
 
             if (memoryText != null)
                 memoryTextBaseColor = memoryText.color;
@@ -437,6 +447,9 @@ namespace Mourneveil
 
         private void OnDestroy()
         {
+            RestoreShake();
+            if (dialogueClickTrigger != null && dialogueClickEntry != null)
+                dialogueClickTrigger.triggers.Remove(dialogueClickEntry);
             ClearExitOverlay();
             emotionPortraits.Dispose();
             if (drinkButton != null)
@@ -502,7 +515,7 @@ namespace Mourneveil
 
             bool canHighlight = pointerInside && !reduceMotion &&
                 phase == ProloguePhase.Drinking && !openingFadeInProgress &&
-                !vialAnimationInProgress && consumedVials != null &&
+                !vialAnimationInProgress && !memorySequenceInProgress && consumedVials != null &&
                 !consumedVials[index] && bloodVials[index].button.interactable;
             hoverVisuals[index].hovered = canHighlight;
         }
@@ -520,7 +533,7 @@ namespace Mourneveil
             {
                 VialHoverVisual visual = hoverVisuals[i];
                 if (visual == null) continue;
-                bool highlight = visual.hovered && phase == ProloguePhase.Drinking &&
+                bool highlight = visual.hovered && !memorySequenceInProgress && phase == ProloguePhase.Drinking &&
                     consumedVials != null && !consumedVials[i];
 
                 if (visual.rect != null)
@@ -723,7 +736,7 @@ namespace Mourneveil
         public void DrinkFromVial()
         {
             if (usingInteractiveVials || phase != ProloguePhase.Drinking ||
-                openingFadeInProgress || vialsRemaining <= 0)
+                openingFadeInProgress || memorySequenceInProgress || vialAnimationInProgress || vialsRemaining <= 0)
                 return;
 
             ConsumeOneVial(-1);
@@ -732,7 +745,7 @@ namespace Mourneveil
         private void OnBloodVialClicked(int index)
         {
             if (!usingInteractiveVials || phase != ProloguePhase.Drinking ||
-                openingFadeInProgress || vialsRemaining <= 0 ||
+                openingFadeInProgress || memorySequenceInProgress || vialAnimationInProgress || vialsRemaining <= 0 ||
                 index < 0 || index >= totalVials || consumedVials[index])
                 return;
 
@@ -789,7 +802,6 @@ namespace Mourneveil
             // Restore original visuals so EmptyOverlay can mark the vial as consumed.
             RestoreVialVisual();
             ResetAllVialHoverVisuals();
-            memoryTextFade = null;
             vialAnimationInProgress = false;
             vialAnimation = null;
             ConsumeOneVial(index); // Existing memories, audio, hunger and knocking.
@@ -811,54 +823,59 @@ namespace Mourneveil
 
         private void ConsumeOneVial(int clickedIndex)
         {
-            if (phase != ProloguePhase.Drinking || vialsRemaining <= 0)
+            if (phase != ProloguePhase.Drinking || memorySequenceInProgress || vialsRemaining <= 0)
                 return;
 
-            if (usingInteractiveVials)
-                consumedVials[clickedIndex] = true;
-
+            memorySequenceInProgress = true;
+            SetButtonsInteractable(false);
+            ResetAllVialHoverVisuals();
+            if (memoryTextFade != null) StopCoroutine(memoryTextFade);
+            memoryTextFade = null;
+            SetMemoryAlpha(0f);
+            if (usingInteractiveVials) consumedVials[clickedIndex] = true;
             vialsRemaining--;
             int consumedCount = totalVials - vialsRemaining;
-
             SetNarration(consumedCount);
-            if (memoryText != null && memoryFragments != null && memoryFragments.Length > 0)
-            {
-                int memoryIndex = Mathf.Min(consumedCount - 1, memoryFragments.Length - 1);
-                ShowMemory(memoryFragments[memoryIndex]);
-            }
-
             PlaySound(drinkingSound);
             RefreshVials();
             ApplyFirstThirstRecovery(consumedCount);
+            sequence = StartCoroutine(WaitForMemoryThenContinue(consumedCount));
+        }
 
-            // v1.7.3: optional, non-blocking visual flashback.  All original
-            // narration, sprites, soul effects and hunger remain unchanged.
-            if (memoryVisions == null)
-                memoryVisions = GetComponent<MourneveilMemoryVisions>();
+        private IEnumerator WaitForMemoryThenContinue(int consumedCount)
+        {
+            if (memoryVisions == null) memoryVisions = GetComponent<MourneveilMemoryVisions>();
             if (memoryVisions != null && memoryVisions.isActiveAndEnabled)
                 memoryVisions.PlayVision(consumedCount, reduceMotion);
-
-            if (memoryFlash != null)
-            {
-                StopCoroutine(memoryFlash);
-                memoryFlash = null;
-            }
-
+            bool visionPlayed = memoryVisions != null && memoryVisions.IsPlaying;
+            if (memoryFlash != null) StopCoroutine(memoryFlash);
+            memoryFlash = null;
             SetImageAlpha(memoryFlashOverlay, 0f);
-            if (!reduceMotion && memoryFlashOverlay != null)
+            if (!visionPlayed && !reduceMotion && memoryFlashOverlay != null)
                 memoryFlash = StartCoroutine(FlashMemory());
-
+            // Wait for the actual overlay, including its fade-out, not a hardcoded time.
+            yield return null;
+            while (memoryVisions != null && memoryVisions.IsPlaying) yield return null;
+            if ((!visionPlayed || showLegacyMemoryTextAfterVision) && memoryFragments != null && memoryFragments.Length > 0)
+            {
+                ShowMemory(memoryFragments[Mathf.Min(consumedCount - 1, memoryFragments.Length - 1)]);
+                if (visionPlayed && fadeMemoryText)
+                    while (memoryTextFade != null) yield return null;
+            }
+            memorySequenceInProgress = false;
             if (vialsRemaining <= 0)
             {
                 SetButtonsInteractable(false);
-                sequence = StartCoroutine(HungerAndKnocking());
+                yield return HungerAndKnocking();
             }
+            else SetButtonsInteractable(true);
+            sequence = null;
         }
 
         private void SetButtonsInteractable(bool allowDrinking)
         {
             bool canDrink = allowDrinking && phase == ProloguePhase.Drinking &&
-                            !openingFadeInProgress && !vialAnimationInProgress && vialsRemaining > 0;
+                            !openingFadeInProgress && !vialAnimationInProgress && !memorySequenceInProgress && vialsRemaining > 0;
 
             if (!usingInteractiveVials)
             {
@@ -912,7 +929,10 @@ namespace Mourneveil
                     {
                         Image image = ResolveVialBottleImage(vial);
                         if (image != null)
+                        {
                             image.sprite = consumedVials[i] ? vial.emptySprite : vial.fullSpriteAtStart;
+                            image.preserveAspect = true;
+                        }
 
                         // Never stack the old overlay above the new sprite.
                         if (vial.emptyOverlay != null) vial.emptyOverlay.SetActive(false);
@@ -1111,21 +1131,79 @@ namespace Mourneveil
             SetImageAlpha(hungerOverlay, 0f);
         }
 
+        private void AddShakeRect(RectTransform rect)
+        {
+            if (rect == null) return;
+            for (int i = shakingRects.Count - 1; i >= 0; i--)
+            {
+                RectTransform existing = shakingRects[i];
+                if (rect == existing || rect.IsChildOf(existing)) return;
+                if (existing.IsChildOf(rect))
+                {
+                    shakingRects.RemoveAt(i);
+                    shakingOrigins.RemoveAt(i);
+                }
+            }
+            shakingRects.Add(rect);
+            shakingOrigins.Add(rect.anchoredPosition);
+        }
+
+        private void RestoreShake()
+        {
+            for (int i = 0; i < shakingRects.Count; i++)
+                if (shakingRects[i] != null) shakingRects[i].anchoredPosition = shakingOrigins[i];
+            shakingRects.Clear();
+            shakingOrigins.Clear();
+        }
+
         private IEnumerator ShakeScreen(float duration)
         {
-            if (shakeTarget == null)
-                yield break;
-
+            if (shakeTarget == null) yield break;
+            RestoreShake();
+            AddShakeRect(shakeTarget);
+            if (interactiveVialsPanel != null)
+                AddShakeRect(interactiveVialsPanel.transform as RectTransform);
+            if (bloodVials != null)
+                foreach (BloodVialUI vial in bloodVials)
+                    if (vial != null && vial.button != null) AddShakeRect(vial.button.transform as RectTransform);
+            if (vialIcons != null)
+                foreach (GameObject icon in vialIcons)
+                    if (icon != null) AddShakeRect(icon.transform as RectTransform);
             float elapsed = 0f;
             while (elapsed < duration)
             {
                 elapsed += Time.deltaTime;
                 float strength = knockShakePixels * (1f - Mathf.Clamp01(elapsed / duration));
-                shakeTarget.anchoredPosition = shakeOriginalPosition +
-                    new Vector2(UnityEngine.Random.Range(-strength, strength), UnityEngine.Random.Range(-strength, strength));
+                Vector2 offset = new Vector2(UnityEngine.Random.Range(-strength, strength), UnityEngine.Random.Range(-strength, strength));
+                Vector3 worldOffset = shakeTarget.parent != null ? shakeTarget.parent.TransformVector(offset) : (Vector3)offset;
+                for (int i = 0; i < shakingRects.Count; i++)
+                {
+                    RectTransform rect = shakingRects[i];
+                    if (rect == null) continue;
+                    Vector3 localOffset = rect.parent != null ? rect.parent.InverseTransformVector(worldOffset) : worldOffset;
+                    rect.anchoredPosition = shakingOrigins[i] + (Vector2)localOffset;
+                }
                 yield return null;
             }
-            shakeTarget.anchoredPosition = shakeOriginalPosition;
+            RestoreShake();
+        }
+
+        private void SetupDialogueClickArea()
+        {
+            Graphic graphic = dialogueClickArea != null ? dialogueClickArea : friendDialogueText;
+            if (graphic == null || graphic.gameObject == nextDialogueButton.gameObject || graphic.transform.IsChildOf(nextDialogueButton.transform)) return;
+            graphic.raycastTarget = true;
+            dialogueClickTrigger = graphic.GetComponent<UnityEngine.EventSystems.EventTrigger>();
+            if (dialogueClickTrigger == null)
+                dialogueClickTrigger = graphic.gameObject.AddComponent<UnityEngine.EventSystems.EventTrigger>();
+            dialogueClickEntry = new UnityEngine.EventSystems.EventTrigger.Entry { eventID = UnityEngine.EventSystems.EventTriggerType.PointerClick };
+            dialogueClickEntry.callback.AddListener(data =>
+            {
+                var pointer = data as UnityEngine.EventSystems.PointerEventData;
+                if (pointer != null && pointer.button == UnityEngine.EventSystems.PointerEventData.InputButton.Left && nextDialogueButton.interactable)
+                    NextDialogue();
+            });
+            dialogueClickTrigger.triggers.Add(dialogueClickEntry);
         }
 
         private void BeginFriendDialogue()
@@ -1700,6 +1778,9 @@ namespace Mourneveil
             if (awakeningCinematic != null)
                 awakeningCinematic.ClearVisuals();
             StopAllCoroutines();
+            RestoreShake();
+            memorySequenceInProgress = false;
+            memoryTextFade = null;
             exitSequence = null;
             ClearExitOverlay();
             recoveryTransition = null; // StopAllCoroutines also stops the previous tint transition.
