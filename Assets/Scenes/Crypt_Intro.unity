@@ -1200,7 +1200,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 1, y: 0.5}
   m_AnchorMax: {x: 1, y: 0.5}
-  m_AnchoredPosition: {x: -375, y: -181}
+  m_AnchoredPosition: {x: -378, y: -234}
   m_SizeDelta: {x: 800, y: 750}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &376963184
@@ -1225,7 +1225,7 @@ MonoBehaviour:
       m_Calls: []
   m_Sprite: {fileID: -2655051797041017678, guid: 78181138d30d1424bb317ac06ad626c9, type: 3}
   m_Type: 0
-  m_PreserveAspect: 0
+  m_PreserveAspect: 1
   m_FillCenter: 1
   m_FillMethod: 4
   m_FillAmount: 1
@@ -1909,26 +1909,36 @@ MonoBehaviour:
   speakerNameText: {fileID: 594283262}
   inactivePortraitBrightness: 0.46
   portraitFadeSeconds: 0.22
+  useEmotionalPortraits: 1
   useCharacterDialogue: 1
   characterDialogue:
   - speaker: 1
     text: Lucien...? Thank the night. I was afraid you would never wake.
+    emotion: 0
   - speaker: 0
     text: Who are you...?
+    emotion: 0
   - speaker: 1
     text: Rowan. I left those bottles for you. I knew you would be starving.
+    emotion: 0
   - speaker: 0
     text: Mourneveil... I remember fire. My family...
+    emotion: 0
   - speaker: 1
     text: The hunters came. Your family... they're gone.
+    emotion: 0
   - speaker: 0
     text: And you? Why did you come back for me?
+    emotion: 0
   - speaker: 1
     text: Because you're my friend. The last heir must survive.
+    emotion: 0
   - speaker: 0
     text: I need more blood.
+    emotion: 0
   - speaker: 1
     text: Then come. There's a park nearby. We must be careful.
+    emotion: 0
   legacyDialogueSpeakers: 010000000100000001000000010000000100000001000000i
   endPanel: {fileID: 856061857}
   endText: {fileID: 1549080676}
@@ -1955,6 +1965,13 @@ MonoBehaviour:
   memoryFlashSeconds: 0.32
   knockShakePixels: 9
   reduceMotion: 0
+  useDoorSuspenseV174: 1
+  doorSilenceSeconds: 1.6
+  firstKnockPauseSeconds: 1.35
+  doubleKnockGapSeconds: 0.18
+  beforeVoiceSeconds: 1
+  doorVoiceHoldSeconds: 1.5
+  doorVoiceClip: {fileID: 0}
   typewriterEnabled: 1
   dialogueCharactersPerSecond: 42
   heartbeatSource: {fileID: 613084086}
@@ -2699,7 +2716,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 5bbacfd243c0bd049b98ed967bd2c2f8, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::MourneveilParkSceneLink
-  parkSceneName: Park
 --- !u!1 &879984846
 GameObject:
   m_ObjectHideFlags: 0
@@ -3746,7 +3762,7 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0.5}
   m_AnchorMax: {x: 0, y: 0.5}
-  m_AnchoredPosition: {x: 406, y: -98}
+  m_AnchoredPosition: {x: 403, y: -146}
   m_SizeDelta: {x: 800, y: 900}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &1820354469

@@ -34,18 +34,22 @@ namespace Mourneveil
 
     public enum PrologueSpeaker { Lucien, Rowan }
 
+    public enum DialogueEmotion { Neutral, Exhausted, Confused, Suspicious, Angry, Worried, Sad, Relieved, Scared }
+
     [Serializable]
     public class PrologueDialogueLine
     {
         public PrologueSpeaker speaker = PrologueSpeaker.Rowan;
         [TextArea(2, 5)] public string text;
+        public DialogueEmotion emotion = DialogueEmotion.Neutral;
 
         public PrologueDialogueLine() { }
 
-        public PrologueDialogueLine(PrologueSpeaker who, string content)
+        public PrologueDialogueLine(PrologueSpeaker who, string content, DialogueEmotion expression = DialogueEmotion.Neutral)
         {
             speaker = who;
             text = content;
+            emotion = expression;
         }
     }
 
@@ -137,6 +141,13 @@ namespace Mourneveil
         [SerializeField, Range(0.1f, 1f)] private float inactivePortraitBrightness = 0.46f;
         [SerializeField, Range(0f, 1f)] private float portraitFadeSeconds = 0.22f;
 
+        [Header("v1.7.5 - The Forgotten Friend")]
+        [SerializeField] private bool useEmotionalPortraits = true;
+        private DialoguePortraitLibrary emotionPortraits = new DialoguePortraitLibrary();
+        private Sprite originalLucienPortrait;
+        private Sprite originalRowenPortrait;
+        private bool portraitsCaptured;
+
         [Tooltip("OFF preserves your existing v0.2/v0.3 Friend Dialogue text. ON uses the speaker-aware lines below.")]
         [SerializeField] private bool useCharacterDialogue = false;
         [SerializeField] private PrologueDialogueLine[] characterDialogue =
@@ -223,20 +234,20 @@ namespace Mourneveil
         [SerializeField] private bool useChapelDialogueV17 = true;
         private static readonly PrologueDialogueLine[] ChapelDialogueV17 =
         {
-            new PrologueDialogueLine(PrologueSpeaker.Rowan, "Lucien...? Thank the night. You are awake."),
-            new PrologueDialogueLine(PrologueSpeaker.Lucien, "Where... am I?"),
-            new PrologueDialogueLine(PrologueSpeaker.Rowan, "A mourning chapel. Hidden far from the old road."),
-            new PrologueDialogueLine(PrologueSpeaker.Lucien, "The coffin... Those bottles... Who left them?"),
-            new PrologueDialogueLine(PrologueSpeaker.Rowan, "I did. I knew you would need blood when you woke."),
-            new PrologueDialogueLine(PrologueSpeaker.Lucien, "And the castle? My family?"),
-            new PrologueDialogueLine(PrologueSpeaker.Rowan, "The house fell. Your home was taken."),
-            new PrologueDialogueLine(PrologueSpeaker.Lucien, "By whom?"),
-            new PrologueDialogueLine(PrologueSpeaker.Rowan, "Hunters came in the night. The castle is not safe for us to return to."),
-            new PrologueDialogueLine(PrologueSpeaker.Lucien, "And you... Who are you?"),
-            new PrologueDialogueLine(PrologueSpeaker.Rowan, "Rowen. We were friends. We still are."),
-            new PrologueDialogueLine(PrologueSpeaker.Lucien, "Then why does everything feel so empty?"),
-            new PrologueDialogueLine(PrologueSpeaker.Rowan, "Those five bottles were enough to wake you, not sustain you."),
-            new PrologueDialogueLine(PrologueSpeaker.Rowan, "There's a park beyond the chapel. Come. We must be careful.")
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "Lucien...? Thank the night. You are awake.", DialogueEmotion.Relieved),
+            new PrologueDialogueLine(PrologueSpeaker.Lucien, "Where... am I?", DialogueEmotion.Confused),
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "A mourning chapel. Hidden far from the old road.", DialogueEmotion.Neutral),
+            new PrologueDialogueLine(PrologueSpeaker.Lucien, "The coffin... Those bottles... Who left them?", DialogueEmotion.Confused),
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "I did. I knew you would need blood when you woke.", DialogueEmotion.Worried),
+            new PrologueDialogueLine(PrologueSpeaker.Lucien, "And the castle? My family?", DialogueEmotion.Confused),
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "The house fell. Your home was taken.", DialogueEmotion.Sad),
+            new PrologueDialogueLine(PrologueSpeaker.Lucien, "By whom?", DialogueEmotion.Suspicious),
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "Hunters came in the night. The castle is not safe for us to return to.", DialogueEmotion.Worried),
+            new PrologueDialogueLine(PrologueSpeaker.Lucien, "And you... Who are you?", DialogueEmotion.Suspicious),
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "Rowen. We were friends. We still are.", DialogueEmotion.Sad),
+            new PrologueDialogueLine(PrologueSpeaker.Lucien, "Then why does everything feel so empty?", DialogueEmotion.Exhausted),
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "Those five bottles were enough to wake you, not sustain you.", DialogueEmotion.Worried),
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "There's a park beyond the chapel. Come. We must be careful.", DialogueEmotion.Neutral)
         };
 
         // v1.7.2 - The First Thirst: gradual clarity as Lucien drinks.
@@ -376,12 +387,16 @@ namespace Mourneveil
             if (lucienPortrait != null) lucienPortraitBaseColor = lucienPortrait.color;
             if (rowanPortrait != null) rowanPortraitBaseColor = rowanPortrait.color;
 
+            originalLucienPortrait = lucienPortrait != null ? lucienPortrait.sprite : null;
+            originalRowenPortrait = rowanPortrait != null ? rowanPortrait.sprite : null;
+            portraitsCaptured = true;
             InitializeFirstThirstRecovery();
             RestartPrologue();
         }
 
         private void OnDestroy()
         {
+            emotionPortraits.Dispose();
             if (drinkButton != null)
                 drinkButton.onClick.RemoveListener(DrinkFromVial);
 
@@ -1075,6 +1090,7 @@ namespace Mourneveil
         {
             phase = ProloguePhase.Dialogue;
             dialogueIndex = 0;
+            ResetEmotionalPortraits();
             if (introPanel != null) introPanel.SetActive(false);
             if (interactiveVialsPanel != null) interactiveVialsPanel.SetActive(false);
             friendPanel.SetActive(true);
@@ -1106,6 +1122,34 @@ namespace Mourneveil
             if (legacyDialogueSpeakers != null && index < legacyDialogueSpeakers.Length)
                 return legacyDialogueSpeakers[index];
             return PrologueSpeaker.Rowan;
+        }
+
+        private DialogueEmotion EmotionAt(int index)
+        {
+            if (useChapelDialogueV17) return ChapelDialogueV17[index].emotion;
+            if (useCharacterDialogue && characterDialogue != null && characterDialogue.Length > 0)
+                return characterDialogue[index] != null ? characterDialogue[index].emotion : DialogueEmotion.Neutral;
+            return DialogueEmotion.Neutral;
+        }
+
+        private void ApplyEmotion(PrologueSpeaker speaker, DialogueEmotion emotion)
+        {
+            if (!useEmotionalPortraits) return;
+            bool lucien = speaker == PrologueSpeaker.Lucien;
+            Image portrait = lucien ? lucienPortrait : rowanPortrait;
+            if (portrait == null) return;
+            Sprite art = emotionPortraits.Get(lucien ? "Lucien" : "Rowen", emotion);
+            if (art == null) art = lucien ? originalLucienPortrait : originalRowenPortrait;
+            if (art != null) portrait.sprite = art;
+        }
+
+        private void ResetEmotionalPortraits()
+        {
+            if (!portraitsCaptured) return;
+            if (lucienPortrait != null) lucienPortrait.sprite = originalLucienPortrait;
+            if (rowanPortrait != null) rowanPortrait.sprite = originalRowenPortrait;
+            ApplyEmotion(PrologueSpeaker.Lucien, DialogueEmotion.Neutral);
+            ApplyEmotion(PrologueSpeaker.Rowan, DialogueEmotion.Neutral);
         }
 
         private void UpdateSpeakerVisuals(PrologueSpeaker speaker)
@@ -1191,12 +1235,14 @@ namespace Mourneveil
             if (DialogueCount() == 0)
             {
                 friendDialogueText.text = "We must leave. The night is waiting.";
+                ApplyEmotion(PrologueSpeaker.Rowan, DialogueEmotion.Neutral);
                 UpdateSpeakerVisuals(PrologueSpeaker.Rowan);
             }
             else
             {
                 int line = Mathf.Clamp(dialogueIndex, 0, DialogueCount() - 1);
                 friendDialogueText.text = DialogueTextAt(line);
+                ApplyEmotion(SpeakerAt(line), EmotionAt(line));
                 UpdateSpeakerVisuals(SpeakerAt(line));
             }
 
@@ -1300,6 +1346,7 @@ namespace Mourneveil
             vialAnimationInProgress = false;
             vialAnimation = null;
             portraitTransition = null;
+            ResetEmotionalPortraits();
             if (lucienPortrait != null) lucienPortrait.color = lucienPortraitBaseColor;
             if (rowanPortrait != null) rowanPortrait.color = rowanPortraitBaseColor;
             if (speakerNameText != null) speakerNameText.text = "";
