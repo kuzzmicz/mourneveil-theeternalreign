@@ -103,7 +103,7 @@ namespace Mourneveil
         };
         [Tooltip("Hide the redundant Blood vials counter while using five interactive bottles.")]
         [SerializeField] private bool hideCounterWhenUsingInteractiveVials = true;
-        [Tooltip("Optional: assign Canvas/VialsPanel if it is a sibling of IntroPanel, to hide bottles during Rowan's dialogue.")]
+        [Tooltip("Optional: assign Canvas/VialsPanel if it is a sibling of IntroPanel, to hide bottles during Rowen's dialogue.")]
         [SerializeField] private GameObject interactiveVialsPanel;
 
         [Header("v0.5 - Memory Text Fade")]
@@ -143,7 +143,7 @@ namespace Mourneveil
         {
             new PrologueDialogueLine(PrologueSpeaker.Rowan, "Lucien...? Thank the night. I was afraid you would never wake."),
             new PrologueDialogueLine(PrologueSpeaker.Lucien, "Who are you...?"),
-            new PrologueDialogueLine(PrologueSpeaker.Rowan, "Rowan. I left those bottles for you. I knew you would be starving."),
+            new PrologueDialogueLine(PrologueSpeaker.Rowan, "Rowen. I left those bottles for you. I knew you would be starving."),
             new PrologueDialogueLine(PrologueSpeaker.Lucien, "Mourneveil... I remember fire. My family..."),
             new PrologueDialogueLine(PrologueSpeaker.Rowan, "The hunters came. Your family... they're gone."),
             new PrologueDialogueLine(PrologueSpeaker.Lucien, "And you? Why did you come back for me?"),
@@ -196,6 +196,15 @@ namespace Mourneveil
         [SerializeField, Range(0f, 20f)] private float knockShakePixels = 9f;
         [Tooltip("Disables flashing, shaking and animated dialogue typing.")]
         [SerializeField] private bool reduceMotion = false;
+
+        [Header("v1.7.4 - Someone at the Door")]
+        [SerializeField] private bool useDoorSuspenseV174 = true;
+        [SerializeField, Min(0f)] private float doorSilenceSeconds = 1.6f;
+        [SerializeField, Min(0f)] private float firstKnockPauseSeconds = 1.35f;
+        [SerializeField, Min(0f)] private float doubleKnockGapSeconds = 0.18f;
+        [SerializeField, Min(0f)] private float beforeVoiceSeconds = 1.0f;
+        [SerializeField, Min(0f)] private float doorVoiceHoldSeconds = 1.5f;
+        [SerializeField] private AudioClip doorVoiceClip;
 
         [Header("v0.2 - Optional dialogue typewriter")]
         [SerializeField] private bool typewriterEnabled = true;
@@ -968,6 +977,14 @@ namespace Mourneveil
 
             StopHeartbeat();
             phase = ProloguePhase.Knocking;
+            if (useDoorSuspenseV174)
+            {
+                yield return DoorSuspenseV174();
+                BeginFriendDialogue();
+                sequence = null;
+                yield break;
+            }
+
             storyText.text = "...Someone is at the door.";
             yield return new WaitForSeconds(0.5f);
 
@@ -989,6 +1006,52 @@ namespace Mourneveil
             SetImageAlpha(hungerOverlay, 0f);
             BeginFriendDialogue();
             sequence = null;
+        }
+
+        // v1.7.4: keep the original hunger, memory and dialogue systems intact.
+        private IEnumerator DoorSuspenseV174()
+        {
+            SetImageAlpha(hungerOverlay, 0f);
+            storyText.text = "Something moves beyond the door.";
+            yield return new WaitForSeconds(doorSilenceSeconds);
+
+            storyText.text = "...";
+            yield return DoorImpactV174(0.48f, 0.12f, 0.16f);
+            yield return new WaitForSeconds(firstKnockPauseSeconds);
+
+            storyText.text = "Two more knocks break the silence.";
+            yield return DoorImpactV174(0.70f, 0.18f, 0.12f);
+            yield return new WaitForSeconds(doubleKnockGapSeconds);
+            yield return DoorImpactV174(0.85f, 0.24f, 0.20f);
+            yield return new WaitForSeconds(beforeVoiceSeconds);
+
+            storyText.text = "\"Lucien...?\"";
+            if (soundSource != null && doorVoiceClip != null)
+                soundSource.PlayOneShot(doorVoiceClip, 0.7f);
+            yield return new WaitForSeconds(doorVoiceHoldSeconds);
+            storyText.text = "\"It's me.\"";
+            yield return new WaitForSeconds(doorVoiceHoldSeconds);
+            SetImageAlpha(hungerOverlay, 0f);
+        }
+
+        private IEnumerator DoorImpactV174(float volume, float alpha, float duration)
+        {
+            if (soundSource != null && knockingSound != null)
+                soundSource.PlayOneShot(knockingSound, volume);
+
+            if (!reduceMotion)
+            {
+                SetImageAlpha(hungerOverlay, alpha);
+                if (shakeTarget != null)
+                    yield return ShakeScreen(duration);
+                else
+                    yield return new WaitForSeconds(duration);
+            }
+            else
+            {
+                yield return new WaitForSeconds(duration);
+            }
+            SetImageAlpha(hungerOverlay, 0f);
         }
 
         private IEnumerator ShakeScreen(float duration)
