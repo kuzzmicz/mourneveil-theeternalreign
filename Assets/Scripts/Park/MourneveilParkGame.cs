@@ -52,6 +52,7 @@ public class ParkProgress
     public List<MourneveilNightOrder> nightOrders = new List<MourneveilNightOrder>();
     public string lastNightOrderReport = "";
     public int encountersResolved = 0;
+    public bool firstHuntTutorialCompleted = false;
     public ParkHuman currentHuman;
     // v0.4: persisted with the active encounter; old v1 saves default to false.
     public bool currentEncounterAmbush = false;
@@ -509,6 +510,20 @@ public class MourneveilParkGame : MonoBehaviour
     {
         if (!string.IsNullOrEmpty(message)) state.lastMessage = message;
         CommitChange();
+    }
+
+    public void CompleteFirstHuntTutorial()
+    {
+        state.firstHuntTutorialCompleted = true;
+        SaveProgress(); // Do not overwrite the hunt outcome message.
+    }
+
+    [ContextMenu("DEV: Replay First Hunt tutorial")]
+    private void ReplayFirstHuntTutorial()
+    {
+        state.firstHuntTutorialCompleted = false;
+        SaveProgress();
+        // Re-open the Park scene to start the tutorial from the beginning.
     }
 
     public void SaveNow()
