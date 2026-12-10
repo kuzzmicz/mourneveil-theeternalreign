@@ -6,7 +6,8 @@ using UnityEngine.UI;
 
 // Mourneveil v0.4: every passerby has stable traits for the entire spawn.
 // Notice -> suspicion -> either flee, retreat or confront (depending on traits).
-// This is UI-space prototype AI, not physics/line-of-sight AI.
+// v1.9.2: directional sight and movement-dependent hearing in UI space.
+// No physical occlusion: the park background is currently artwork.
 [DisallowMultipleComponent]
 public sealed class MourneveilParkWalker : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
 {
@@ -43,6 +44,7 @@ public sealed class MourneveilParkWalker : MonoBehaviour, IPointerEnterHandler, 
     private bool alarmOnEscape;
     private float fleeDirection;
     private bool approachCompromised;
+    private Vector2 facing = Vector2.right;
 
     public Vector2 ParkPosition { get { return position; } }
     public ParkHuman Human { get { return human; } }
@@ -76,6 +78,7 @@ public sealed class MourneveilParkWalker : MonoBehaviour, IPointerEnterHandler, 
         speed = walkSpeed;
         phase = id * 2.25f;
         index = id;
+        facing = Vector2.right;
         player = controller;
         onDetected = detectedCallback;
         onEscaped = escapedCallback;
@@ -222,9 +225,12 @@ public sealed class MourneveilParkWalker : MonoBehaviour, IPointerEnterHandler, 
                 float time = Time.time * speed + phase;
                 Vector2 destination = home + new Vector2(Mathf.Sin(time * 0.53f) * 78f,
                     Mathf.Sin(time * 0.33f + phase) * 20f);
+                Vector2 before = position;
                 position = Vector2.MoveTowards(position, destination, (53f + index * 7f) * dt);
                 position.x = Mathf.Clamp(position.x, -520f, 520f);
                 position.y = Mathf.Clamp(position.y, 75f, 165f);
+                float dx = position.x - before.x;
+                if (Mathf.Abs(dx) > 0.03f) facing = dx > 0f ? Vector2.right : Vector2.left;
             }
         }
 
@@ -260,31 +266,46 @@ public sealed class MourneveilParkWalker : MonoBehaviour, IPointerEnterHandler, 
     {
         if (spotted || human == null) return;
 
-        // Higher intelligence -> larger radius and faster recognition.
         float intelligence = Mathf.Clamp01(human.intelligence / 100f);
-        float radius = Mathf.Lerp(148f, 215f, intelligence);
-        if (player.IsSprinting) radius *= 1.20f;
-
-        // Standing still at spawn shouldn't alarm everyone on the screen.
-        // A stationary Lucien is noticed only if someone gets very close.
-        if (distance > radius + 80f && awareness <= 2f)
-            approachCompromised = false; // Let players disengage and try again.
-        if (distance < radius && player.IsMoving && !player.IsSneaking && distance < 115f)
-            approachCompromised = true; // No last-frame Ctrl exploit after a noisy approach.
-
-        if (distance < radius && (player.IsMoving || distance < 82f))
+        float sightRadius = Mathf.Lerp(148f, 215f, intelligence);
+        Vector2 towardPlayer = player.ParkPosition - position;
+        float alignment = distance > 0.01f ? Vector2.Dot(facing, towardPlayer / distance) : 1f;
+        // 130–160 degree forward cone; close proximity is sensed in every direction.
+        float coneThreshold = Mathf.Cos(Mathf.Lerp(65f, 80f, intelligence) * Mathf.Deg2Rad);
+        bool close = distance < 55f;
+        bool inSight = distance < sightRadius && (close || alignment >= coneThreshold);
+        float visual = 0f;
+        if (inSight)
         {
-            if (!player.IsSneaking && distance < 110f)
-                awareness = Mathf.Max(awareness,
-                    Mathf.Lerp(32f, 69f, intelligence));
-            float closeness = 1f - Mathf.Clamp01(distance / radius);
-            float movement = player.IsSprinting ? 1.75f : 1f;
-            if (player.IsSneaking) movement *= sneakMultiplier;
-            float rate = (15f + 56f * closeness + human.intelligence * 0.33f) * movement * detectionDifficulty;
-            awareness = Mathf.Min(100f, awareness + rate * dt);
+            float proximity = 1f - Mathf.Clamp01(distance / sightRadius);
+            visual = (12f + 48f * proximity + 30f * intelligence);
+            if (player.IsSneaking && !close) visual *= sneakMultiplier;
+            if (!player.IsMoving && !close) visual *= 0.65f;
         }
-        else
-            awareness = Mathf.Max(0f, awareness - 26f * dt);
+
+        // Sound has no direction requirement. Standing still is silent.
+        float hearingRadius = player.IsSneaking ? 32f : player.IsSprinting ? 235f : 95f;
+        hearingRadius *= Mathf.Lerp(0.85f, 1.15f, intelligence);
+        float hearing = 0f;
+        if (player.IsMoving && distance < hearingRadius)
+        {
+            float proximity = 1f - Mathf.Clamp01(distance / hearingRadius);
+            float loudness = player.IsSneaking ? 8f : player.IsSprinting ? 72f : 28f;
+            hearing = loudness * proximity;
+        }
+
+        // Preserve the existing ambush safeguard after a conspicuous approach.
+        if (distance > Mathf.Max(sightRadius, hearingRadius) + 80f && awareness <= 2f)
+            approachCompromised = false;
+        if (distance < 115f && player.IsMoving && !player.IsSneaking && (inSight || hearing > 0f))
+            approachCompromised = true;
+        if (distance < 110f && player.IsMoving && !player.IsSneaking && inSight)
+            awareness = Mathf.Max(awareness, Mathf.Lerp(32f, 69f, intelligence));
+
+        float rate = (visual + hearing) * detectionDifficulty;
+        awareness = rate > 0f
+            ? Mathf.Min(100f, awareness + rate * dt)
+            : Mathf.Max(0f, awareness - 26f * dt);
 
         if (awareness >= 100f) TriggerAlert();
     }
