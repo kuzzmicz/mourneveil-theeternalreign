@@ -111,6 +111,9 @@ public class MourneveilParkUI : MonoBehaviour
         get { return confrontationOverlay != null && confrontationOverlay.gameObject.activeSelf; }
     }
 
+    [Header("v1.9.1 - Lessons of the Night")]
+    [SerializeField] private bool enableFirstHuntTutorial = true;
+    private MourneveilParkTutorial tutorial;
     private bool built;
 
     public void Build(MourneveilParkGame game)
@@ -150,7 +153,7 @@ public class MourneveilParkUI : MonoBehaviour
         Stretch((RectTransform)globalShade.transform);
 
         // Slimmer HUD: the upper bar no longer occupies a quarter of the screen.
-        TMP_Text title = AddText("Title", root, "MOURNEVEIL   /   CHAPTER II : THE FIRST HUNT",
+        TMP_Text title = AddText("Title", root, "MOURNEVEIL   /   CHAPTER I : THE FIRST HUNT",
             27, ivory, TextAlignmentOptions.Left);
         Place(title.rectTransform, 55, 7, 1780, 39);
         TMP_Text subtitle = AddText("Subtitle", root,
@@ -292,9 +295,25 @@ public class MourneveilParkUI : MonoBehaviour
 
         // IMPORTANT: do not create the obsolete full-screen Dynasty Management Overlay.
         // Servant roles, XP, missions and talents are managed exclusively in Castle Hub.
+        if (enableFirstHuntTutorial) BuildFirstHuntTutorial(root);
         BuildConfrontationOverlay(root);
         BuildOutcomePopup(root); // Last sibling: always above the rest of the park UI.
         built = true;
+    }
+
+    private void BuildFirstHuntTutorial(RectTransform root)
+    {
+        RectTransform view = Frame("Lessons of the Night", root, 55, 914, 1810, 150);
+        Image portrait = AddImage("Rowen Portrait", view, Color.white);
+        Place(portrait.rectTransform, 12, 8, 118, 134);
+        portrait.preserveAspect = true;
+        TMP_Text heading = AddText("Lesson Heading", view, "", 23, ivory, TextAlignmentOptions.Left);
+        Place(heading.rectTransform, 150, 12, 1330, 34);
+        TMP_Text body = AddText("Lesson Body", view, "", 23, muted, TextAlignmentOptions.TopLeft);
+        Place(body.rectTransform, 150, 52, 1320, 90);
+        tutorial = view.gameObject.AddComponent<MourneveilParkTutorial>();
+        Button skip = MakeButton(view, "SKIP TUTORIAL", 1500, 51, 285, 52, tutorial.Complete);
+        tutorial.Initialize(gameRef, view, heading, body, portrait, skip);
     }
 
     public void Refresh(MourneveilParkGame game)
@@ -950,6 +969,14 @@ public class MourneveilParkUI : MonoBehaviour
         if (!built || gameRef == null || player == null) return;
         UpdateDynastyHoverClose();
         AnimateReflowPanels();
+        if (tutorial != null)
+        {
+            int nearby = FindNearestAvailableWalker(out float tutorialDistance);
+            tutorial.Observe(player, nearby >= 0 ? walkers[nearby] : null,
+                tutorialDistance, interactionRange,
+                IsOutcomeVisible || IsConfrontationVisible ||
+                (rosterOverlay != null && rosterOverlay.gameObject.activeSelf), true);
+        }
         if ((rosterOverlay != null && rosterOverlay.gameObject.activeSelf) ||
             IsOutcomeVisible || IsConfrontationVisible) return;
         if (!MourneveilParkPlayer.InteractJustPressed()) return;
@@ -970,6 +997,11 @@ public class MourneveilParkUI : MonoBehaviour
             bool ambush = player.IsSneaking && target.CanAmbush;
             gameRef.FindHuman(target.Human, ambush); // Same NPC and pre-rolled stats.
         }
+    }
+
+    private void OnDisable()
+    {
+        if (tutorial != null) tutorial.gameObject.SetActive(false);
     }
 
     private void OnPasserbyDetected(MourneveilParkWalker witness)
