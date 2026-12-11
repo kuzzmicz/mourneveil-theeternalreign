@@ -1007,7 +1007,11 @@ public class MourneveilParkUI : MonoBehaviour
     private void OnPasserbyDetected(MourneveilParkWalker witness)
     {
         if (witness != null && gameRef != null)
+        {
             gameRef.ReportDetection(witness.Human);
+            MourneveilHunter hunter = gameRef.GetComponent<MourneveilHunter>();
+            if (hunter != null) hunter.ReportWitness(witness.ParkPosition);
+        }
     }
 
     private void OnPasserbyEscaped(MourneveilParkWalker escaping)

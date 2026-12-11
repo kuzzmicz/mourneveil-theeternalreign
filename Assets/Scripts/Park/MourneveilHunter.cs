@@ -9,7 +9,7 @@ using UnityEngine.UI;
 [DisallowMultipleComponent]
 public sealed class MourneveilHunter : MonoBehaviour
 {
-    public enum HunterState { Patrol, Investigate, Chase }
+    public enum HunterState { Patrol, Investigate, Chase, Search }
 
     [Header("References")]
     [SerializeField] private MourneveilParkGame parkGame;
@@ -50,6 +50,17 @@ public sealed class MourneveilHunter : MonoBehaviour
     [SerializeField, Range(0.1f, 0.9f)] private float investigateThreshold = 0.30f;
     [SerializeField, Min(0.5f)] private float investigateDuration = 2.2f;
     [SerializeField, Min(0.5f)] private float loseSightDuration = 2.0f;
+
+    [Header("v1.9.3 — memory and search")]
+    [SerializeField, Min(10f)] private float investigateSpeed = 145f;
+    [SerializeField, Min(10f)] private float searchRadius = 95f;
+    [SerializeField, Min(0.5f)] private float searchDuration = 5f;
+    [SerializeField, Min(0f)] private float witnessReportRange = 260f;
+    private float searchTimer;
+    private int searchSide;
+    private bool pendingReport;
+    private Vector2 reportPosition;
+    private float reportExpiresAt;
 
     [Header("Only an alerted hunter can capture Lucien")]
     [SerializeField, Min(15f)] private float catchRange = 48f;
@@ -177,7 +188,7 @@ public sealed class MourneveilHunter : MonoBehaviour
 
         Vector2 playerPosition = lucien.ParkPosition;
         bool canSee = spawnGrace <= 0f && CanSee(playerPosition);
-        bool hearsSprinting = spawnGrace <= 0f && lucien.IsSprinting &&
+        bool hearsSprinting = spawnGrace <= 0f && lucien.IsSprinting && lucien.IsMoving &&
                               Vector2.Distance(hunterRect.anchoredPosition, playerPosition) <= sprintHearingRange;
 
         if (canSee)
@@ -187,85 +198,114 @@ public sealed class MourneveilHunter : MonoBehaviour
                          (lucien.IsSprinting ? sprintDetectionPerSecond : walkDetectionPerSecond);
             awareness = Mathf.Clamp01(awareness + dt * rate);
         }
-        else
+        else if (hearsSprinting)
         {
-            awareness = Mathf.Clamp01(awareness - dt * awarenessDecayPerSecond);
+            lastKnownPosition = playerPosition;
+            awareness = Mathf.Max(awareness, investigateThreshold);
+        }
+        else awareness = Mathf.Clamp01(awareness - dt * awarenessDecayPerSecond);
+
+        // Witnesses report the place of the incident, never live player coordinates.
+        if (pendingReport && Time.time > reportExpiresAt) pendingReport = false;
+        if (pendingReport && spawnGrace <= 0f)
+        {
+            pendingReport = false;
+            if (!canSee && currentState != HunterState.Chase &&
+                Vector2.Distance(hunterRect.anchoredPosition, reportPosition) <= witnessReportRange)
+            {
+                lastKnownPosition = reportPosition;
+                BeginInvestigation("The hunter investigates a witness report.");
+            }
         }
 
         switch (currentState)
         {
             case HunterState.Patrol:
-                MoveX(direction * patrolSpeed * dt);
-                if (hunterRect.anchoredPosition.x >= rightEdge) direction = -1;
-                else if (hunterRect.anchoredPosition.x <= leftEdge) direction = 1;
-
                 if (awareness >= investigateThreshold || hearsSprinting)
-                {
-                    currentState = HunterState.Investigate;
-                    investigateTimer = investigateDuration;
-                    if (hearsSprinting && !canSee)
-                        lastKnownPosition = playerPosition;
-                    Face(lastKnownPosition.x);
-                    Log(hearsSprinting && !canSee
-                        ? "The hunter heard footsteps nearby..."
-                        : "The hunter noticed suspicious movement...");
-                }
-                break;
-
-            case HunterState.Investigate:
-                // Stop and check the last known location, not the live player's position.
-                Face(lastKnownPosition.x);
-                investigateTimer -= dt;
-                if (canSee && awareness >= 1f)
-                {
-                    currentState = HunterState.Chase;
-                    lostSightTimer = loseSightDuration;
-                    Log("The hunter spotted Lucien! Run or break line of sight!");
-                }
-                else if (investigateTimer <= 0f && !canSee)
-                {
-                    currentState = HunterState.Patrol;
-                    awareness = Mathf.Min(awareness, 0.15f);
-                    Log("The hunter resumes patrol.");
-                }
-                else if (investigateTimer <= 0f)
-                {
-                    investigateTimer = 0.45f;
-                }
-                break;
-
-            case HunterState.Chase:
-                // Never chase a hidden player using perfect, all-seeing coordinates.
-                if (canSee)
-                {
-                    lostSightTimer = loseSightDuration;
-                    lastKnownPosition = playerPosition;
-                }
+                    BeginInvestigation("The hunter noticed suspicious activity...");
                 else
                 {
-                    lostSightTimer -= dt;
+                    MoveX(direction * patrolSpeed * dt);
+                    if (hunterRect.anchoredPosition.x >= rightEdge) direction = -1;
+                    else if (hunterRect.anchoredPosition.x <= leftEdge) direction = 1;
                 }
-                Face(lastKnownPosition.x);
-                MoveX(direction * chaseSpeed * dt);
-
-                // IMPORTANT: No capture based on distance alone. Must be in Chase,
-                // visibly facing the player, and within reach after spawn grace.
+                break;
+            case HunterState.Investigate:
+                if (canSee && awareness >= 1f) { BeginChase(); break; }
+                if (canSee || hearsSprinting) investigateTimer = investigateDuration;
+                if (MoveTowardX(lastKnownPosition.x, investigateSpeed, dt) && !canSee && !hearsSprinting)
+                {
+                    investigateTimer -= dt;
+                    if (investigateTimer <= 0f) BeginSearch();
+                }
+                break;
+            case HunterState.Chase:
+                if (canSee) lostSightTimer = loseSightDuration;
+                else lostSightTimer -= dt;
+                MoveTowardX(lastKnownPosition.x, chaseSpeed, dt);
                 if (spawnGrace <= 0f && catchCooldown <= 0f && canSee &&
                     Vector2.Distance(hunterRect.anchoredPosition, playerPosition) <= catchRange)
-                {
-                    CatchLucien();
-                    break;
-                }
-                if (lostSightTimer <= 0f)
+                { CatchLucien(); break; }
+                if (lostSightTimer <= 0f) BeginSearch();
+                break;
+            case HunterState.Search:
+                if (canSee && awareness >= 1f) { BeginChase(); break; }
+                if (hearsSprinting || (canSee && awareness >= investigateThreshold))
+                { BeginInvestigation("The hunter found a new clue."); break; }
+                searchTimer -= dt;
+                if (searchTimer <= 0f)
                 {
                     currentState = HunterState.Patrol;
                     awareness = 0f;
-                    Log("Lucien escaped the hunter's sight.");
+                    Log("The hunter lost the trail and resumes patrol.");
+                    break;
                 }
+                float target = Mathf.Clamp(lastKnownPosition.x + searchSide * searchRadius, leftEdge, rightEdge);
+                if (MoveTowardX(target, investigateSpeed, dt)) searchSide = -searchSide;
                 break;
         }
 
         UpdateVisual(dt);
+    }
+
+    public void ReportWitness(Vector2 incidentPosition)
+    {
+        reportPosition = incidentPosition;
+        reportExpiresAt = Time.time + 8f;
+        pendingReport = true;
+    }
+
+    private void BeginInvestigation(string message)
+    {
+        currentState = HunterState.Investigate;
+        investigateTimer = investigateDuration;
+        Log(message);
+    }
+
+    private void BeginChase()
+    {
+        currentState = HunterState.Chase;
+        lostSightTimer = loseSightDuration;
+        Log("The hunter spotted Lucien! Run or break line of sight!");
+    }
+
+    private void BeginSearch()
+    {
+        currentState = HunterState.Search;
+        searchTimer = searchDuration;
+        searchSide = direction;
+        awareness = Mathf.Min(awareness, investigateThreshold);
+        Log("The hunter searches the last known area...");
+    }
+
+    private bool MoveTowardX(float targetX, float speed, float dt)
+    {
+        targetX = Mathf.Clamp(targetX, leftEdge, rightEdge);
+        Face(targetX);
+        Vector2 position = hunterRect.anchoredPosition;
+        position.x = Mathf.MoveTowards(position.x, targetX, speed * dt);
+        hunterRect.anchoredPosition = position;
+        return Mathf.Abs(position.x - targetX) <= 0.01f;
     }
 
     private bool CanSee(Vector2 playerPosition)
@@ -307,6 +347,7 @@ public sealed class MourneveilHunter : MonoBehaviour
     private void Despawn()
     {
         isActive = false;
+        pendingReport = false;
         awareness = 0f;
         hunterRect.gameObject.SetActive(false);
         Log("The hunter patrol leaves the area.");
@@ -339,6 +380,7 @@ public sealed class MourneveilHunter : MonoBehaviour
         awareness = 0f;
         investigateTimer = 0f;
         lostSightTimer = 0f;
+        pendingReport = false;
         catchCooldown = afterCatchCooldown;
         spawnGrace = spawnGraceSeconds;
         bool playerOnLeft = lucien.ParkPosition.x < 0f;
@@ -379,7 +421,7 @@ public sealed class MourneveilHunter : MonoBehaviour
                 : (direction > 0 ? idleLeft : idleRight);
             flip = sprite != null;
         }
-        if (currentState == HunterState.Investigate)
+        if (currentState == HunterState.Investigate && Mathf.Abs(hunterRect.anchoredPosition.x - Mathf.Clamp(lastKnownPosition.x, leftEdge, rightEdge)) <= 0.01f)
         {
             Sprite idle = direction > 0 ? idleRight : idleLeft;
             if (idle != null) { sprite = idle; flip = false; }
@@ -391,6 +433,7 @@ public sealed class MourneveilHunter : MonoBehaviour
         {
             awarenessLabel.text = !showAwarenessIcon ? "" :
                 currentState == HunterState.Chase ? "!" :
+                currentState == HunterState.Search ? "..." :
                 currentState == HunterState.Investigate ? "?" : "";
             awarenessLabel.color = currentState == HunterState.Chase
                 ? new Color(0.95f, 0.22f, 0.27f)
