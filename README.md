@@ -212,7 +212,4 @@ Third-party packages and assets remain subject to their respective terms and lic
 
 *The dynasty is gone. Its legacy is not.* 🦇
 
-
-*The dynasty is gone. Its legacy is not.* 🦇
-
 </div>
