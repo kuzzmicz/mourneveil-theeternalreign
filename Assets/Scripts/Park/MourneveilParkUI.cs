@@ -111,6 +111,17 @@ public class MourneveilParkUI : MonoBehaviour
         get { return confrontationOverlay != null && confrontationOverlay.gameObject.activeSelf; }
     }
 
+    // v1.9.4: a capture is a decision, not a human encounter.
+    private RectTransform hunterEncounterOverlay;
+    private TMP_Text hunterHeading, hunterBody, hunterBreakAwayDetails, hunterMesmerizeDetails, hunterYieldDetails;
+    private Button hunterBreakAwayButton, hunterMesmerizeButton, hunterYieldButton, hunterContinueButton;
+    private MourneveilHunter encounterHunter;
+    private bool hunterResultPending;
+    public bool IsHunterEncounterVisible
+    {
+        get { return hunterEncounterOverlay != null && hunterEncounterOverlay.gameObject.activeSelf; }
+    }
+
     [Header("v1.9.1 - Lessons of the Night")]
     [SerializeField] private bool enableFirstHuntTutorial = true;
     private MourneveilParkTutorial tutorial;
@@ -297,7 +308,8 @@ public class MourneveilParkUI : MonoBehaviour
         // Servant roles, XP, missions and talents are managed exclusively in Castle Hub.
         if (enableFirstHuntTutorial) BuildFirstHuntTutorial(root);
         BuildConfrontationOverlay(root);
-        BuildOutcomePopup(root); // Last sibling: always above the rest of the park UI.
+        BuildOutcomePopup(root);
+        BuildHunterEncounterOverlay(root); // Separate modal, above normal park controls.
         built = true;
     }
 
@@ -329,7 +341,7 @@ public class MourneveilParkUI : MonoBehaviour
         bool engaged = person != null;
         // An encounter takes precedence over the optional Dynasty drawer.
         huntPanelRequested = engaged;
-        if ((engaged || IsOutcomeVisible || IsConfrontationVisible) && dynastyDrawerRequested)
+        if ((engaged || IsOutcomeVisible || IsConfrontationVisible || IsHunterEncounterVisible) && dynastyDrawerRequested)
         {
             dynastyDrawerPinned = false;
             dynastyDrawerRequested = false;
@@ -338,7 +350,7 @@ public class MourneveilParkUI : MonoBehaviour
         }
         if (dynastyToggleButton != null)
             dynastyToggleButton.interactable = !engaged && !IsOutcomeVisible &&
-                !IsConfrontationVisible &&
+                !IsConfrontationVisible && !IsHunterEncounterVisible &&
                 !(rosterOverlay != null && rosterOverlay.gameObject.activeSelf);
         if (engaged)
         {
@@ -381,7 +393,7 @@ public class MourneveilParkUI : MonoBehaviour
         lastResolvedCount = state.encountersResolved;
         bool rosterOpen = rosterOverlay != null && rosterOverlay.gameObject.activeSelf;
         bool outcomeOpen = IsOutcomeVisible;
-        bool confrontationOpen = IsConfrontationVisible;
+        bool confrontationOpen = IsConfrontationVisible || IsHunterEncounterVisible;
         player.SetEncounterActive(engaged || rosterOpen || outcomeOpen || confrontationOpen);
         for (int i = 0; i < walkers.Length; i++)
         {
@@ -400,7 +412,7 @@ public class MourneveilParkUI : MonoBehaviour
         drainButton.interactable = engaged && !game.HuntersAlerted;
         turnButton.interactable = engaged && !game.HuntersAlerted && state.soulIntegrity >= game.TurnCost;
         layLowButton.interactable = state.suspicion > 0 && !engaged &&
-            !IsOutcomeVisible && !IsConfrontationVisible && game.LayLowCooldown <= 0f;
+            !IsOutcomeVisible && !IsConfrontationVisible && !IsHunterEncounterVisible && game.LayLowCooldown <= 0f;
         layLowButtonLabel.text = game.LayLowCooldown > 0f
             ? "LAY LOW (" + Mathf.CeilToInt(game.LayLowCooldown) + "s)"
             : "LAY LOW (-25)";
@@ -439,7 +451,7 @@ public class MourneveilParkUI : MonoBehaviour
 
         if (dynastyCastleButton != null)
             dynastyCastleButton.interactable = !engaged && !IsOutcomeVisible &&
-                !IsConfrontationVisible && GetComponent<MourneveilCastleHub>() != null;
+                !IsConfrontationVisible && !IsHunterEncounterVisible && GetComponent<MourneveilCastleHub>() != null;
         encounterHintText.text = engaged
             ? "Take +" + (person.bloodYield + (state.currentEncounterAmbush ?
                   Mathf.CeilToInt(person.bloodYield * 0.25f) : 0)) +
@@ -509,6 +521,105 @@ public class MourneveilParkUI : MonoBehaviour
         if (gameRef != null) Refresh(gameRef);
     }
 
+    private void BuildHunterEncounterOverlay(RectTransform root)
+    {
+        hunterEncounterOverlay = NewRect("Hunter Encounter Overlay", root);
+        Stretch(hunterEncounterOverlay);
+        Image shade = AddImage("Hunter Encounter Shade", hunterEncounterOverlay,
+            new Color(0.012f, 0.004f, 0.016f, 0.84f));
+        Stretch(shade.rectTransform);
+        shade.raycastTarget = true;
+        RectTransform surface = Frame("Hunter Encounter Frame", hunterEncounterOverlay, 355, 195, 1210, 690);
+        hunterHeading = AddText("Hunter Heading", surface, "FACE TO FACE", 44, ivory, TextAlignmentOptions.Left);
+        hunterHeading.fontStyle = FontStyles.Bold;
+        Place(hunterHeading.rectTransform, 45, 28, 1120, 65);
+        hunterBody = AddText("Hunter Text", surface, "", 27, ivory, TextAlignmentOptions.TopLeft);
+        Place(hunterBody.rectTransform, 45, 102, 1120, 138);
+
+        hunterBreakAwayButton = MakeButton(surface, "BREAK AWAY", 45, 260, 340, 66,
+            () => ChooseHunterAction(MourneveilHunter.EscapeChoice.BreakAway));
+        hunterBreakAwayDetails = AddText("Break Away Details", surface, "", 23, muted, TextAlignmentOptions.TopLeft);
+        Place(hunterBreakAwayDetails.rectTransform, 410, 258, 750, 81);
+        hunterMesmerizeButton = MakeButton(surface, "MESMERIZE", 45, 376, 340, 66,
+            () => ChooseHunterAction(MourneveilHunter.EscapeChoice.Mesmerize));
+        hunterMesmerizeDetails = AddText("Mesmerize Details", surface, "", 23, muted, TextAlignmentOptions.TopLeft);
+        Place(hunterMesmerizeDetails.rectTransform, 410, 360, 750, 115);
+        hunterYieldButton = MakeButton(surface, "ACCEPT THE LOSS", 45, 494, 340, 66,
+            () => ChooseHunterAction(MourneveilHunter.EscapeChoice.Yield));
+        hunterYieldDetails = AddText("Yield Details", surface, "", 23, muted, TextAlignmentOptions.TopLeft);
+        Place(hunterYieldDetails.rectTransform, 410, 492, 750, 90);
+        hunterContinueButton = MakeButton(surface, "RETURN TO PARK", 365, 550, 480, 70, CloseHunterEncounter);
+        hunterEncounterOverlay.gameObject.SetActive(false);
+    }
+
+    public bool TryOpenHunterEncounter(MourneveilHunter hunter, int breakAwayChance, int mesmerizeChance)
+    {
+        if (!built || !isActiveAndEnabled || hunter == null || hunterEncounterOverlay == null ||
+            gameRef == null || gameRef.State.currentHuman != null || player == null ||
+            player.EncounterActive || IsHunterEncounterVisible || IsConfrontationVisible ||
+            IsOutcomeVisible || (rosterOverlay != null && rosterOverlay.gameObject.activeSelf)) return false;
+
+        encounterHunter = hunter;
+        hunterResultPending = false;
+        hunterHeading.text = "FACE TO FACE";
+        hunterBody.text = "The hunter corners Lucien. How will he escape?\nLosses shown below are maximum amounts; resources cannot drop below zero." ;
+        string penalty = "Blood -" + hunter.CaptureBloodPenalty.ToString("0.#") +
+            "  |  Suspicion +" + hunter.CaptureSuspicionPenalty.ToString("0.#");
+        hunterBreakAwayDetails.text = breakAwayChance + "% escape chance. Success: Suspicion +" +
+            MourneveilHunter.BreakAwaySuspicion.ToString("0") + ".\nFailure: Blood -" + (hunter.CaptureBloodPenalty + MourneveilHunter.BreakAwayExtraBloodLoss).ToString("0.#") +
+            "  |  Suspicion +" + hunter.CaptureSuspicionPenalty.ToString("0.#") + ".";
+        hunterMesmerizeDetails.text = mesmerizeChance + "% escape chance. Costs " +
+            MourneveilHunter.MesmerismCost.ToString("0") + " Soul regardless of outcome.\nSuccess: Suspicion " +
+            MourneveilHunter.MesmerismSuspicion.ToString("0") + ". Failure: " + penalty + ".";
+        hunterYieldDetails.text = "Guaranteed capture penalty: " + penalty +
+            ".\nNo Soul cost. You escape afterwards.";
+        SetHunterChoiceVisibility(true);
+        hunterMesmerizeButton.interactable = gameRef.State.soulIntegrity >= MourneveilHunter.MesmerismCost;
+        if (!hunterMesmerizeButton.interactable)
+            hunterMesmerizeDetails.text += "\nNot enough Soul.";
+        hunterContinueButton.gameObject.SetActive(false);
+        hunterEncounterOverlay.SetAsLastSibling();
+        hunterEncounterOverlay.gameObject.SetActive(true);
+        Refresh(gameRef); // Lock movement, NPCs, background actions and hotkeys immediately.
+        return true;
+    }
+
+    private void SetHunterChoiceVisibility(bool visible)
+    {
+        hunterBreakAwayButton.gameObject.SetActive(visible);
+        hunterMesmerizeButton.gameObject.SetActive(visible);
+        hunterYieldButton.gameObject.SetActive(visible);
+        hunterBreakAwayDetails.gameObject.SetActive(visible);
+        hunterMesmerizeDetails.gameObject.SetActive(visible);
+        hunterYieldDetails.gameObject.SetActive(visible);
+    }
+
+    private void ChooseHunterAction(MourneveilHunter.EscapeChoice choice)
+    {
+        if (!IsHunterEncounterVisible || hunterResultPending || encounterHunter == null) return;
+        // Set the lock before the model commits and calls Refresh.
+        hunterResultPending = true;
+        if (!encounterHunter.ResolveEncounter(choice, out bool escaped, out string result))
+        {
+            hunterResultPending = false;
+            return;
+        }
+        hunterHeading.text = escaped ? "LOST IN THE FOG" : "THE PRICE OF SURVIVAL";
+        hunterBody.text = result;
+        SetHunterChoiceVisibility(false);
+        hunterContinueButton.gameObject.SetActive(true);
+    }
+
+    private void CloseHunterEncounter()
+    {
+        if (!hunterResultPending || !IsHunterEncounterVisible) return;
+        if (encounterHunter != null) encounterHunter.FinishEncounter();
+        encounterHunter = null;
+        hunterResultPending = false;
+        hunterEncounterOverlay.gameObject.SetActive(false);
+        Refresh(gameRef);
+    }
+
     // --------- v0.6: confrontations with a readable, manual result ---------
     private void BuildConfrontationOverlay(RectTransform root)
     {
@@ -574,7 +685,7 @@ public class MourneveilParkUI : MonoBehaviour
     private void OpenConfrontation(MourneveilParkWalker target)
     {
         if (gameRef == null || target == null || !target.IsConfronting ||
-            IsOutcomeVisible || IsConfrontationVisible || gameRef.HuntersAlerted) return;
+            IsOutcomeVisible || IsConfrontationVisible || IsHunterEncounterVisible || gameRef.HuntersAlerted) return;
         confrontationTarget = target;
         confrontationResultPending = false;
         confrontationSucceeded = false;
@@ -776,7 +887,7 @@ public class MourneveilParkUI : MonoBehaviour
     private void OpenRoster()
     {
         if (gameRef == null || gameRef.State.currentHuman != null || IsOutcomeVisible ||
-            IsConfrontationVisible ||
+            IsConfrontationVisible || IsHunterEncounterVisible ||
             gameRef.State.followers == null || gameRef.State.followers.Count == 0) return;
         if (selectedFollowerId < 0 || gameRef.GetFollower(selectedFollowerId) == null)
             selectedFollowerId = gameRef.State.followers[0].id;
@@ -974,11 +1085,11 @@ public class MourneveilParkUI : MonoBehaviour
             int nearby = FindNearestAvailableWalker(out float tutorialDistance);
             tutorial.Observe(player, nearby >= 0 ? walkers[nearby] : null,
                 tutorialDistance, interactionRange,
-                IsOutcomeVisible || IsConfrontationVisible ||
+                IsOutcomeVisible || IsConfrontationVisible || IsHunterEncounterVisible ||
                 (rosterOverlay != null && rosterOverlay.gameObject.activeSelf), true);
         }
         if ((rosterOverlay != null && rosterOverlay.gameObject.activeSelf) ||
-            IsOutcomeVisible || IsConfrontationVisible) return;
+            IsOutcomeVisible || IsConfrontationVisible || IsHunterEncounterVisible) return;
         if (!MourneveilParkPlayer.InteractJustPressed()) return;
         if (gameRef.State.currentHuman != null || gameRef.HuntersAlerted) return;
 
@@ -1035,7 +1146,7 @@ public class MourneveilParkUI : MonoBehaviour
     {
         if (!Application.isPlaying || !built || gameRef == null ||
             gameRef.State.currentHuman != null || IsOutcomeVisible ||
-            IsConfrontationVisible || gameRef.HuntersAlerted ||
+            IsConfrontationVisible || IsHunterEncounterVisible || gameRef.HuntersAlerted ||
             walkers[1] == null || !walkers[1].IsAvailable)
         {
             Debug.LogWarning("[Mourneveil Park] DEV test unavailable. Enter Play Mode, " +
@@ -1054,7 +1165,7 @@ public class MourneveilParkUI : MonoBehaviour
     // Clicking a passerby just marks them: no ranged hunting shortcut.
     private void MarkWalker(int index)
     {
-        if (gameRef == null || gameRef.State.currentHuman != null || gameRef.HuntersAlerted || IsOutcomeVisible) return;
+        if (gameRef == null || gameRef.State.currentHuman != null || gameRef.HuntersAlerted || IsOutcomeVisible || IsHunterEncounterVisible || IsConfrontationVisible) return;
         markedWalker = index;
     }
 
@@ -1080,6 +1191,11 @@ public class MourneveilParkUI : MonoBehaviour
     private void UpdateNearbyHint(MourneveilParkGame game, bool engaged)
     {
         if (nearbyHintText == null) return;
+        if (IsHunterEncounterVisible)
+        {
+            nearbyHintText.text = "HUNTER ENCOUNTER  /  Choose how Lucien escapes.";
+            return;
+        }
         if (engaged)
         {
             nearbyHintText.text = "THE HUNT  /  Choose what Lucien will do below.";
@@ -1173,7 +1289,7 @@ public class MourneveilParkUI : MonoBehaviour
     private bool CanShowDynastyStatus()
     {
         return built && gameRef != null && gameRef.State.currentHuman == null &&
-            !IsOutcomeVisible && !IsConfrontationVisible;
+            !IsOutcomeVisible && !IsConfrontationVisible && !IsHunterEncounterVisible;
     }
 
     private void OnDynastyPointer(bool entered, bool isTab)

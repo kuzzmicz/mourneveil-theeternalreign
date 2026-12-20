@@ -250,7 +250,8 @@ public class MourneveilParkGame : MonoBehaviour
         float dt = Time.deltaTime;
         float production = BloodPerSecond;
         if (production > 0f) state.blood += production * dt;
-        if (state.currentHuman == null && state.suspicion > 0f)
+        if (state.currentHuman == null && state.suspicion > 0f &&
+            (ui == null || !ui.IsHunterEncounterVisible))
             state.suspicion = Mathf.Max(0f, state.suspicion -
                 (naturalSuspicionDecreasePerSecond + SpySuspicionDecay +
                 ((state.libraryResearchMask & 2) != 0 ? 0.15f : 0f)) * dt);
@@ -496,9 +497,28 @@ public class MourneveilParkGame : MonoBehaviour
         return true;
     }
 
+    // Hunter encounter uses the original direct capture penalty (no Guardian modifier).
+    // Clamp actual changes and immediately save; there is no human hunt to complete.
+    public string ApplyHunterEncounterResult(float bloodLoss, float soulCost, float suspicionChange, string narrative)
+    {
+        float oldBlood = state.blood;
+        float oldSoul = state.soulIntegrity;
+        float oldSuspicion = state.suspicion;
+        state.blood = Mathf.Max(0f, state.blood - Mathf.Max(0f, bloodLoss));
+        state.soulIntegrity = Mathf.Clamp(state.soulIntegrity - Mathf.Max(0f, soulCost), 0f, 100f);
+        state.suspicion = Mathf.Clamp(state.suspicion + suspicionChange, 0f, 100f);
+        string message = narrative + "\nBlood " + (state.blood - oldBlood).ToString("+0.#;-0.#;0") +
+            "  |  Soul " + (state.soulIntegrity - oldSoul).ToString("+0.#;-0.#;0") +
+            "  |  Suspicion " + (state.suspicion - oldSuspicion).ToString("+0.#;-0.#;0");
+        state.lastMessage = message;
+        CommitChange();
+        return message;
+    }
+
     public void LayLow()
     {
-        if (layLowCooldownRemaining > 0f || state.suspicion <= 0f || state.currentHuman != null) return;
+        if (layLowCooldownRemaining > 0f || state.suspicion <= 0f || state.currentHuman != null ||
+            (ui != null && ui.IsHunterEncounterVisible)) return;
         state.suspicion = Mathf.Max(0f, state.suspicion - 25f);
         layLowCooldownRemaining = 12f; // Session-only cooldown; not a save mechanic.
         state.lastMessage = "You disappear into the fog. Hunters lose track of the trail (-25 Suspicion).";
