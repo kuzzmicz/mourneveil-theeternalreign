@@ -9,7 +9,32 @@ using UnityEngine.UI;
 [DisallowMultipleComponent]
 public sealed class MourneveilHunter : MonoBehaviour
 {
-    public enum HunterState { Patrol, Investigate, Chase, Search }
+    public enum HunterState { Patrol, Investigate, Chase, Search, Confrontation }
+    public enum EscapeChoice { BreakAway, Mesmerize, Yield }
+    public const float MesmerismCost = 12f;
+    public const float BreakAwaySuspicion = 4f;
+    public const float BreakAwayExtraBloodLoss = 15f;
+    public const float MesmerismSuspicion = -8f;
+
+    // Integer percentages: a uniform roll in [0, 100) exactly matches the UI.
+    public static int EscapeChance(EscapeChoice choice, float suspicion, float soul)
+    {
+        suspicion = Mathf.Clamp(suspicion, 0f, 100f);
+        soul = Mathf.Clamp(soul, 0f, 100f);
+        switch (choice)
+        {
+            case EscapeChoice.BreakAway:
+                return Mathf.Clamp(Mathf.RoundToInt(92f - 0.55f * suspicion), 15, 85);
+            case EscapeChoice.Mesmerize:
+                return Mathf.Clamp(Mathf.RoundToInt(35f + 0.55f * soul - 0.20f * suspicion), 10, 90);
+            default: return 0; // Yield guarantees capture rather than rolling for escape.
+        }
+    }
+
+    public float CaptureBloodPenalty { get { return Mathf.Max(0f, bloodPenalty); } }
+    public float CaptureSuspicionPenalty { get { return Mathf.Max(0f, suspicionPenalty); } }
+    private int breakAwayChance;
+    private int mesmerizeChance;
 
     [Header("References")]
     [SerializeField] private MourneveilParkGame parkGame;
@@ -163,6 +188,9 @@ public sealed class MourneveilHunter : MonoBehaviour
     private void Update()
     {
         if (!setupComplete || parkGame == null || lucien == null) return;
+
+        // A modal is a separate state; no movement, despawn or AI timers here.
+        if (currentState == HunterState.Confrontation) return;
 
         float dt = Time.deltaTime;
         catchCooldown = Mathf.Max(0f, catchCooldown - dt);
@@ -368,24 +396,83 @@ public sealed class MourneveilHunter : MonoBehaviour
 
     private void CatchLucien()
     {
-        parkGame.State.blood = Mathf.Max(0f, parkGame.State.blood - bloodPenalty);
-        parkGame.State.suspicion = Mathf.Min(100f, parkGame.State.suspicion + suspicionPenalty);
-        Log("The hunter caught Lucien! Blood -" + bloodPenalty.ToString("0") +
-            ", Suspicion +" + suspicionPenalty.ToString("0") + ".");
-        if (parkUI != null) parkUI.Refresh(parkGame);
+        if (currentState == HunterState.Confrontation) return;
+        ParkProgress progress = parkGame.State;
+        breakAwayChance = EscapeChance(EscapeChoice.BreakAway, progress.suspicion, progress.soulIntegrity);
+        mesmerizeChance = EscapeChance(EscapeChoice.Mesmerize, progress.suspicion, progress.soulIntegrity);
+        currentState = HunterState.Confrontation;
+        UpdateVisual(0f);
 
-        // A meaningful escape window after capture: reset the pursuit and
-        // return the hunter to the edge of the park farthest from the player.
+        if (parkUI != null && parkUI.TryOpenHunterEncounter(this, breakAwayChance, mesmerizeChance))
+            return;
+
+        // Preserve the original capture consequence if UI is unavailable.
+        ResolveEncounter(EscapeChoice.Yield, out _, out _);
+        FinishEncounter();
+    }
+
+    // Only one resolution per confrontation; UI displays a separate result screen.
+    private bool encounterResolved;
+    public bool ResolveEncounter(EscapeChoice choice, out bool escaped, out string message)
+    {
+        escaped = false;
+        message = "";
+        if (currentState != HunterState.Confrontation || encounterResolved || parkGame == null)
+            return false;
+        if (choice != EscapeChoice.BreakAway && choice != EscapeChoice.Mesmerize &&
+            choice != EscapeChoice.Yield) return false;
+
+        ParkProgress progress = parkGame.State;
+        float soulCost = choice == EscapeChoice.Mesmerize ? MesmerismCost : 0f;
+        if (progress.soulIntegrity < soulCost) return false;
+        encounterResolved = true;
+        int chance = choice == EscapeChoice.BreakAway ? breakAwayChance : mesmerizeChance;
+        escaped = choice != EscapeChoice.Yield && Random.Range(0, 100) < chance;
+        float bloodLoss = escaped ? 0f : CaptureBloodPenalty +
+            (choice == EscapeChoice.BreakAway ? BreakAwayExtraBloodLoss : 0f);
+        float suspicionChange = !escaped ? CaptureSuspicionPenalty :
+            choice == EscapeChoice.BreakAway ? BreakAwaySuspicion : MesmerismSuspicion;
+        string narrative = choice == EscapeChoice.Yield
+            ? "Lucien refuses to risk his remaining strength. The hunter wounds him, but he escapes."
+            : choice == EscapeChoice.BreakAway
+                ? (escaped ? "Lucien slips from the hunter's grasp and disappears into the fog."
+                           : "The hunter anticipates Lucien's escape and wounds him.")
+                : (escaped ? "The hunter's gaze grows distant. Lucien vanishes into the night."
+                           : "The hunter resists Lucien's mind magic and wounds him.");
+        message = parkGame.ApplyHunterEncounterResult(bloodLoss, soulCost, suspicionChange, narrative);
+        Debug.Log("[Mourneveil Hunter] " + message);
+        return true;
+    }
+
+    public void FinishEncounter()
+    {
+        if (currentState != HunterState.Confrontation || !encounterResolved) return;
+        encounterResolved = false;
         currentState = HunterState.Patrol;
         awareness = 0f;
         investigateTimer = 0f;
         lostSightTimer = 0f;
+        searchTimer = 0f;
         pendingReport = false;
         catchCooldown = afterCatchCooldown;
         spawnGrace = spawnGraceSeconds;
         bool playerOnLeft = lucien.ParkPosition.x < 0f;
         hunterRect.anchoredPosition = new Vector2(playerOnLeft ? rightEdge : leftEdge, pathY);
+        lastKnownPosition = hunterRect.anchoredPosition;
         direction = playerOnLeft ? -1 : 1;
+        UpdateVisual(0f);
+    }
+
+    [ContextMenu("DEV: Open hunter confrontation")]
+    private void TestEncounter()
+    {
+        if (!Application.isPlaying || !isActive || !setupComplete || lucien == null ||
+            lucien.EncounterActive || currentState == HunterState.Confrontation || !isActiveAndEnabled)
+        {
+            Debug.LogWarning("[Mourneveil Hunter] Wait for the hunter to spawn and finish other encounters.");
+            return;
+        }
+        CatchLucien();
     }
 
     private void UpdateVisual(float dt)
@@ -421,7 +508,7 @@ public sealed class MourneveilHunter : MonoBehaviour
                 : (direction > 0 ? idleLeft : idleRight);
             flip = sprite != null;
         }
-        if (currentState == HunterState.Investigate && Mathf.Abs(hunterRect.anchoredPosition.x - Mathf.Clamp(lastKnownPosition.x, leftEdge, rightEdge)) <= 0.01f)
+        if (currentState == HunterState.Confrontation || (currentState == HunterState.Investigate && Mathf.Abs(hunterRect.anchoredPosition.x - Mathf.Clamp(lastKnownPosition.x, leftEdge, rightEdge)) <= 0.01f))
         {
             Sprite idle = direction > 0 ? idleRight : idleLeft;
             if (idle != null) { sprite = idle; flip = false; }
@@ -432,10 +519,10 @@ public sealed class MourneveilHunter : MonoBehaviour
         if (awarenessLabel != null)
         {
             awarenessLabel.text = !showAwarenessIcon ? "" :
-                currentState == HunterState.Chase ? "!" :
+                (currentState == HunterState.Chase || currentState == HunterState.Confrontation) ? "!" :
                 currentState == HunterState.Search ? "..." :
                 currentState == HunterState.Investigate ? "?" : "";
-            awarenessLabel.color = currentState == HunterState.Chase
+            awarenessLabel.color = (currentState == HunterState.Chase || currentState == HunterState.Confrontation)
                 ? new Color(0.95f, 0.22f, 0.27f)
                 : new Color(0.95f, 0.80f, 0.52f);
         }

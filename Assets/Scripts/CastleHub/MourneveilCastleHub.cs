@@ -212,7 +212,7 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         if (parkGame.State.currentHuman != null) return false;
         GameObject parkUI = GameObject.Find("Park_Runtime_UI_v05");
         if (parkUI == null) return true;
-        string[] modalNames = { "Confrontation Overlay", "Hunt Result Overlay", "Dynasty Management Overlay" };
+        string[] modalNames = { "Confrontation Overlay", "Hunt Result Overlay", "Dynasty Management Overlay", "Hunter Encounter Overlay" };
         foreach (string modal in modalNames)
         {
             Transform t = parkUI.transform.Find(modal);
