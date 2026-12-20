@@ -376,7 +376,7 @@ public sealed class MourneveilForgottenLibrary : MonoBehaviour
         int capturedIndex = index;
         purchaseButtons[index] = ButtonAt(section, "Research Buy " + index,
             "RESEARCH", 12, 139, 410, 43, () => Purchase(capturedIndex), Burgundy);
-        purchaseLabels[index] = purchaseButtons[index].GetComponentInChildren<TMP_Text>();
+        purchaseLabels[index] = purchaseButtons[index].GetComponentInChildren<TMP_Text>(true);
     }
 
     private static RectTransform Rect(string name, Transform parent)

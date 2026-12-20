@@ -363,14 +363,14 @@ public sealed class MourneveilDynastyRoster : MonoBehaviour
         MourneveilNightOrder selectedOrder = selected == null ? null : OrderFor(selected.id);
         if (selected == null)
         {
-            selectedCaption.text = "No vampire selected. Recruit a human during a hunt.";
+            selectedCaption.text = "No vampire selected. Check LETTERS or change your filter.";
         }
         else
         {
             string talent = TalentName(selected.bloodlineTalent);
             if (selected.bloodlineTalent != 0 && !TalentActive(selected)) talent += " (inactive)";
             selectedCaption.text = "SELECTED: " + DisplayName(selected) +
-                "   |  ORIGIN: " + Origin(selected.appearanceIndex).ToUpperInvariant() +
+                "   |  ORIGIN: " + (selected.sanctuaryKey != 0 ? "VOLUNTEER" : Origin(selected.appearanceIndex).ToUpperInvariant()) +
                 "\nACTIVE BLOOD/SEC +" + (selected.role == ParkFollowerRole.Hunter
                     ? Mathf.Max(0f, selected.bloodPerSecond) : 0f).ToString("0.00") + "/s" +
                 "   |  TALENT: " + talent.ToUpperInvariant();
@@ -424,7 +424,7 @@ public sealed class MourneveilDynastyRoster : MonoBehaviour
                 7f + i * 165f, 66f, 157f, 33f,
                 () => SetFilter((RosterFilter)index), Ink);
             filterImages[i] = filterButtons[i].GetComponent<Image>();
-            TMP_Text caption = filterButtons[i].GetComponentInChildren<TMP_Text>();
+            TMP_Text caption = filterButtons[i].GetComponentInChildren<TMP_Text>(true);
             caption.fontSize = 12f;
         }
 
@@ -480,7 +480,7 @@ public sealed class MourneveilDynastyRoster : MonoBehaviour
             float y = i / 2 == 0 ? 511f : 549f;
             roleButtons[i] = ButtonAt(rosterRoot, "Assign " + role, role.ToString().ToUpperInvariant(),
                 x, y, 238f, 33f, () => AssignRole(role), Burgundy);
-            roleButtons[i].GetComponentInChildren<TMP_Text>().fontSize = 13f;
+            roleButtons[i].GetComponentInChildren<TMP_Text>(true).fontSize = 13f;
         }
 
     }

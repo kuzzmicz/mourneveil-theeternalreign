@@ -35,7 +35,7 @@ public class MourneveilParkUI : MonoBehaviour
     private TMP_Text bloodText, humanityText, soulText, suspicionText;
     private TMP_Text encounterTitleText, encounterStatsText, encounterHintText;
     private TMP_Text networkText, allyText, resultText, warningText;
-    private TMP_Text networkButtonLabel, layLowButtonLabel;
+    private TMP_Text networkButtonLabel, layLowButtonLabel, releaseCaption;
     private Button leaveButton, smallButton, eraseButton, drainButton, turnButton;
     private Button networkButton, layLowButton, manageDynastyButton;
 
@@ -248,6 +248,8 @@ public class MourneveilParkUI : MonoBehaviour
         drainButton = MakeButton(actions, "DRAIN COMPLETELY", 781, 116, bw, 55, game.DrainHuman);
         turnButton = MakeButton(actions, "ATTEMPT TURNING", 23, 184, bw, 55, game.AttemptTurning);
         leaveButton = MakeButton(actions, "LET THEM GO", 402, 184, bw, 55, game.LetGo);
+        releaseCaption = leaveButton.GetComponentInChildren<TextMeshProUGUI>(true);
+        releaseCaption.fontSize = 18f;
         encounterHintText = AddText("Decision Hint", actions,
             "First catch a human. The choices unlock only after pressing E nearby.",
             18, muted, TextAlignmentOptions.Left);
@@ -289,8 +291,8 @@ public class MourneveilParkUI : MonoBehaviour
         Place(warningText.rectTransform, 22f, 344f, 403f, 50f);
 
         layLowButton = MakeButton(dynasty, "LAY LOW", 22f, 405f, 186f, 49f, game.LayLow);
-        layLowButtonLabel = layLowButton.GetComponentInChildren<TextMeshProUGUI>();
-        dynastyCastleButton = MakeButton(dynasty, "OPEN CASTLE [H]",
+        layLowButtonLabel = layLowButton.GetComponentInChildren<TextMeshProUGUI>(true);
+        dynastyCastleButton = MakeButton(dynasty, "ASHEN HALL [H]",
             221f, 405f, 205f, 49f, OpenCastleFromDynasty);
         resultText = AddText("Dynasty Recent News", dynasty, "", 17, muted,
             TextAlignmentOptions.TopLeft);
@@ -299,7 +301,7 @@ public class MourneveilParkUI : MonoBehaviour
         // The tab itself is permanent. Hover previews; click pins/unpins.
         dynastyToggleButton = MakeButton(root, "DYNASTY DRAWER TOGGLE",
             1616f, dynastyToggleY, 248f, 47f, ToggleDynastyDrawer);
-        dynastyToggleLabel = dynastyToggleButton.GetComponentInChildren<TextMeshProUGUI>();
+        dynastyToggleLabel = dynastyToggleButton.GetComponentInChildren<TextMeshProUGUI>(true);
         AddDynastyHoverEvents(dynastyToggleButton.gameObject, true);
         AddDynastyHoverEvents(dynasty.gameObject, false);
         UpdateDynastyToggleLabel();
@@ -406,6 +408,12 @@ public class MourneveilParkUI : MonoBehaviour
             }
         }
         UpdateNearbyHint(game, engaged);
+        if (engaged)
+        {
+            MourneveilSanctuary.Letter pledge = MourneveilSanctuary.PossiblePledge(state);
+            releaseCaption.text = pledge == null ? "LET THEM GO" :
+                "LET THEM GO\nRowen covers half for " + pledge.Name;
+        }
         leaveButton.interactable = engaged && !game.HuntersAlerted;
         smallButton.interactable = engaged && !game.HuntersAlerted;
         eraseButton.interactable = engaged && !game.HuntersAlerted;
@@ -440,14 +448,17 @@ public class MourneveilParkUI : MonoBehaviour
             }
         }
         dynastyOrdersText.text = activeOrders == 0
-            ? "NIGHT ORDERS   NONE ACTIVE\nAssign a servant in the castle."
+            ? "NIGHT ORDERS   NONE ACTIVE\nSend an ally from the hall."
             : "NIGHT ORDERS   " + activeOrders + " ACTIVE\nNEXT RETURN   " +
               FormatDynastyTime(earliestFinish - nowUtc);
         warningText.text = "SUSPICION   " + state.suspicion.ToString("0") + "%" +
             (game.HuntersAlerted ? "   |   HUNTERS ALERT!" : "   |   Stay discreet.");
         resultText.text = !string.IsNullOrEmpty(state.lastNightOrderReport)
             ? "LAST ORDER: " + state.lastNightOrderReport
-            : "Manage followers, upgrades and talents in the castle.";
+            : MourneveilSanctuary.Resident(state, MourneveilSanctuary.Silas) == null ||
+              MourneveilSanctuary.Resident(state, MourneveilSanctuary.Iva) == null
+                ? "Open LETTERS in the hall to invite allies."
+                : "Open NIGHT ORDERS in the hall to send allies.";
 
         if (dynastyCastleButton != null)
             dynastyCastleButton.interactable = !engaged && !IsOutcomeVisible &&
@@ -494,7 +505,7 @@ public class MourneveilParkUI : MonoBehaviour
         outcomeBodyText.textWrappingMode = TextWrappingModes.Normal;
         outcomeBodyText.overflowMode = TextOverflowModes.Overflow;
 
-        MakeButton(surface, "CONTINUE HUNTING", 340f, 350f, 390f, 80f, CloseOutcomePopup);
+        MakeButton(surface, "RETURN TO PARK", 340f, 350f, 390f, 80f, CloseOutcomePopup);
         outcomeOverlay.gameObject.SetActive(false);
     }
 
@@ -506,12 +517,15 @@ public class MourneveilParkUI : MonoBehaviour
         bool success = text.StartsWith("Turning succeeded!", StringComparison.OrdinalIgnoreCase);
         bool failure = text.StartsWith("Turning failed.", StringComparison.OrdinalIgnoreCase);
 
-        outcomeHeadingText.text = success ? "A NEW VAMPIRE AWAKENS"
+        bool pledge = text.StartsWith("Rowen: ", StringComparison.Ordinal);
+        outcomeHeadingText.text = pledge ? "A PROMISE FROM ROWEN"
+            : success ? "A NEW VAMPIRE AWAKENS"
             : failure ? "THE TURNING HAS FAILED" : "THE HUNT IS OVER";
         outcomeHeadingText.color = success
             ? new Color(0.91f, 0.79f, 0.67f)
             : failure ? new Color(1f, 0.54f, 0.59f) : ivory;
         outcomeBodyText.text = text;
+        outcomeBodyText.fontSize = pledge ? 24f : 27f;
         outcomeOverlay.gameObject.SetActive(true);
     }
 
@@ -760,7 +774,7 @@ public class MourneveilParkUI : MonoBehaviour
         confrontationResultPending = true;
         for (int i = 0; i < confrontationChoiceButtons.Length; i++)
             confrontationChoiceButtons[i].gameObject.SetActive(false);
-        confrontationContinueButton.GetComponentInChildren<TextMeshProUGUI>().text =
+        confrontationContinueButton.GetComponentInChildren<TextMeshProUGUI>(true).text =
             confrontationSucceeded ? "CONTINUE TO HUNT" : "RETURN TO PARK";
         confrontationContinueButton.gameObject.SetActive(true);
         Refresh(gameRef);

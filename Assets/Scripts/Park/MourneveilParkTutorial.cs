@@ -82,16 +82,16 @@ public sealed class MourneveilParkTutorial : MonoBehaviour
         DialogueEmotion emotion = DialogueEmotion.Neutral;
         switch (step)
         {
-            case 0: body.text = "Stay close, Lucien. The night is no longer safe.\nMove with WASD or the arrow keys. Shift lets you run."; break;
+            case 0: body.text = "Stay close, Lucien. Press H for shelter in the hall beneath the chapel.\nMove with WASD or the arrow keys. Shift lets you run."; break;
             case 1: body.text = "Running draws attention. Hold Ctrl and move to approach quietly."; break;
             case 2: body.text = "Watch their awareness. Some notice you sooner than others. Approach a stranger without rushing."; break;
             case 3: body.text = "When you are close enough, press E. Be careful: some strangers will resist."; emotion = DialogueEmotion.Worried; break;
-            case 4: body.text = "You can feed, attempt a turning, or let them go. You do not have to kill. Consider Blood, Humanity, Soul and Suspicion."; emotion = DialogueEmotion.Worried; break;
-            default: body.text = "Every choice leaves a trace. Blood sustains you; Humanity, Soul Integrity and Suspicion reflect different costs. The next choice is yours."; break;
+            case 4: body.text = "You can feed, attempt a turning, or let them go. If you reached them unseen with Ctrl, sparing them may help us shelter another vampire."; emotion = DialogueEmotion.Worried; break;
+            default: body.text = "Two vampires have written to us. Press H and read LETTERS in the Ashen Hall. You can gather animal blood there and open a supply route in UPGRADES."; break;
         }
         portrait.sprite = portraits.Get("Rowen", emotion);
         portrait.enabled = portrait.sprite != null;
-        skip.GetComponentInChildren<TMP_Text>().text = step == 5 ? "FINISH" : "SKIP TUTORIAL";
+        skip.GetComponentInChildren<TMP_Text>(true).text = step == 5 ? "FINISH" : "SKIP TUTORIAL";
     }
 
     public void Complete()

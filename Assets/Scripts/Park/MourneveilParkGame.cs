@@ -30,6 +30,7 @@ public class ParkFollower
 
     // New v0.5 identity, traits, visual variant and assignment.
     public int id;
+    public int sanctuaryKey; // 0 = legacy or turned, 1 = Silas, 2 = Iva.
     public int appearanceIndex;
     public int willpower;
     public int fear;
@@ -53,6 +54,7 @@ public class ParkProgress
     public string lastNightOrderReport = "";
     public int encountersResolved = 0;
     public bool firstHuntTutorialCompleted = false;
+    public int rowenPledgeMask; // A contribution is tied to one named invitation, never to Blood/sec.
     public ParkHuman currentHuman;
     // v0.4: persisted with the active encounter; old v1 saves default to false.
     public bool currentEncounterAmbush = false;
@@ -94,6 +96,7 @@ public class MourneveilParkGame : MonoBehaviour
     private float layLowCooldownRemaining;
     private bool needsLegacySaveBackup;
 
+    public bool FirstParkVisit { get; private set; }
     public ParkProgress State { get { return state; } }
     public Sprite Background { get { return parkBackground; } }
     public float TurnCost { get { return TurnSoulCost; } }
@@ -455,7 +458,7 @@ public class MourneveilParkGame : MonoBehaviour
             });
             RaiseSuspicion(state.currentEncounterAmbush || state.currentEncounterMesmerized ? 2.5f : 5f);
             CompleteEncounter("Turning succeeded! A new vampire joins your Dynasty as a Hunter (+" +
-                production.ToString("0.00") + " Blood/sec). Open MANAGE DYNASTY to assign roles.");
+                production.ToString("0.00") + " Blood/sec). Open SERVANTS in the hall to assign roles.");
         }
         else
         {
@@ -467,7 +470,25 @@ public class MourneveilParkGame : MonoBehaviour
     public void LetGo()
     {
         if (!CanAct()) return;
-        CompleteEncounter("You let the stranger go. For one night, your hunger does not decide for you.");
+        MourneveilSanctuary.Letter letter = MourneveilSanctuary.RecordMercy(state);
+        if (letter == null)
+        {
+            CompleteEncounter("You let the stranger go. For one night, your hunger does not decide for you.");
+            return;
+        }
+        string words = letter == MourneveilSanctuary.Silas
+            ? "You were hungry. You still let them go. I remember that about you."
+            : "I kept a second cache by the chapel. I think it's time we opened it.";
+        CompleteEncounter("Rowen: " + words + "\n" + letter.Name + "'s provisions now cost " +
+            MourneveilSanctuary.Cost(state, letter) + " Blood. Open the hall [H] and read LETTERS.");
+    }
+
+    public bool WelcomeGuest(MourneveilSanctuary.Letter letter)
+    {
+        if (ui != null && ui.IsHunterEncounterVisible) return false;
+        if (!MourneveilSanctuary.TryWelcome(state, letter)) return false;
+        CommitChange();
+        return true;
     }
 
     public void BuySupplyNetwork()
@@ -646,7 +667,8 @@ public class MourneveilParkGame : MonoBehaviour
     {
         try
         {
-            if (File.Exists(SavePath))
+            FirstParkVisit = !File.Exists(SavePath);
+            if (!FirstParkVisit)
             {
                 string savedJson = File.ReadAllText(SavePath);
                 ParkProgress loaded = JsonUtility.FromJson<ParkProgress>(savedJson);

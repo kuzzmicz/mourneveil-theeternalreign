@@ -17,7 +17,7 @@ using UnityEngine.InputSystem;
 [DisallowMultipleComponent]
 public sealed class MourneveilCastleHub : MonoBehaviour
 {
-    private enum Tab { None, Overview, Upgrades, Servants, Expeditions, Chronicle }
+    private enum Tab { None, Overview, Upgrades, Servants, Expeditions, Chronicle, Letters }
 
     [Header("References")]
     [SerializeField] private MourneveilParkGame parkGame;
@@ -54,6 +54,13 @@ public sealed class MourneveilCastleHub : MonoBehaviour
     private TMP_Text servantsInfo, servantSelectionInfo;
     private TMP_Text expeditionInfo, chronicleInfo;
     private TMP_Text overviewInfo;
+    private readonly List<LetterCard> letterCards = new List<LetterCard>();
+    private sealed class LetterCard
+    {
+        public MourneveilSanctuary.Letter offer;
+        public TMP_Text status, caption;
+        public Button welcome;
+    }
     private Button upgradeButton;
     private readonly Dictionary<Tab, GameObject> pages = new Dictionary<Tab, GameObject>();
     private readonly Dictionary<Tab, Button> tabs = new Dictionary<Tab, Button>();
@@ -85,7 +92,8 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         yield return null;
         CreateCastleCanvas();
         initialized = true;
-        if (startInCastle && parkGame.State.currentHuman == null) EnterCastle(false);
+        // The prologue promises a first hunt. On later visits respect the Inspector default.
+        if (startInCastle && !parkGame.FirstParkVisit && parkGame.State.currentHuman == null) EnterCastle(false);
         else LeaveCastle(false);
     }
 
@@ -181,7 +189,7 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         {
             if (parkShortcutWarning != null)
             {
-                parkShortcutWarning.text = "Finish the current encounter before returning to the castle.";
+                parkShortcutWarning.text = "Finish the current encounter before entering the hall.";
                 warningUntil = Time.unscaledTime + 3.5f;
             }
             return;
@@ -266,7 +274,7 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         scaler.matchWidthOrHeight = 0.5f;
 
         // The PARK button is outside the Castle overlay so it remains accessible.
-        parkShortcut = ButtonAt(host.transform, "Open Castle Shortcut", "CASTLE  [H]",
+        parkShortcut = ButtonAt(host.transform, "Open Castle Shortcut", "ASHEN HALL  [H]",
             1620, 135, 250, 48, () => EnterCastle(true), Ink);
         parkShortcutWarning = Label(host.transform, "Shortcut Warning", "", 18,
             Gold, TextAlignmentOptions.Right, 1150, 190, 720, 45);
@@ -303,6 +311,7 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         AddDockTab(Tab.Servants, "SERVANTS", 384);
         AddDockTab(Tab.Expeditions, "EXPEDITIONS", 444);
         AddDockTab(Tab.Chronicle, "CHRONICLE", 504);
+        AddDockTab(Tab.Letters, "LETTERS", 564);
 
         // Drawer uses a separate area, not a reserved layout column.
         drawer = RectAt(root, "Castle Content Drawer", -590, 186, 555, 758);
@@ -419,9 +428,12 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         {
             case Tab.Overview: description = "Your bloodline, your next step."; break;
             case Tab.Upgrades: description = "Invest in quiet, enduring power."; break;
-            case Tab.Servants: description = "Each vampire shapes your dynasty."; break;
+            case Tab.Servants: description = "Assign roles here. Open LETTERS to invite volunteers."; break;
             case Tab.Expeditions: description = "Active hunting is always your choice."; break;
             case Tab.Chronicle: description = "What the night remembers."; break;
+            case Tab.Letters:
+                description = "Two vampires offer their help. Provisions for travel cost Blood. No Soul is spent.";
+                break;
         }
         drawerDescription.text = description;
         if (drawer != null && drawerGroup != null)
@@ -460,20 +472,23 @@ public sealed class MourneveilCastleHub : MonoBehaviour
     {
         GameObject overview = Page(Tab.Overview);
         overviewInfo = Label(overview.transform, "Overview Instructions",
-            "Your bloodline has fallen, but it can rise again.\n\n" +
-            "1. Gather Blood.\n2. Buy your first Supply Route.\n3. Hunt in the park when you feel ready.\n" +
-            "4. Turn a human and assign your first servant.\n\n" +
-            "The castle produces Blood while you explore the park.",
+            "Rowen lit the old hall beneath the chapel. Our castle is still out of reach.\n\n" +
+            "Gather animal blood or visit the park. Buy a Supply Route in UPGRADES.\n\n" +
+            "Read LETTERS to welcome allies, or attempt a turning in the park. Two vampires and three routes open the library.",
             21, Gold, TextAlignmentOptions.TopLeft, 5, 12, 482, 398);
         ButtonAt(overview.transform, "Overview to Upgrades", "VIEW UPGRADES", 3, 436,
             476, 58, () => { pinned = true; OpenTab(Tab.Upgrades); }, Burgundy);
+
+        GameObject letters = Page(Tab.Letters);
+        BuildLetter(letters.transform, MourneveilSanctuary.Silas, 0f);
+        BuildLetter(letters.transform, MourneveilSanctuary.Iva, 281f);
 
         GameObject upgrades = Page(Tab.Upgrades);
         upgradeInfo = Label(upgrades.transform, "Upgrade Stats", "", 22,
             Gold, TextAlignmentOptions.TopLeft, 5, 20, 488, 285);
         upgradeButton = ButtonAt(upgrades.transform, "Buy Supply", "BUY SUPPLY ROUTE", 3,
             329, 476, 72, () => { parkGame.BuySupplyNetwork(); RefreshData(); }, Burgundy);
-        upgradeButtonText = upgradeButton.GetComponentInChildren<TextMeshProUGUI>();
+        upgradeButtonText = upgradeButton.GetComponentInChildren<TextMeshProUGUI>(true);
         Label(upgrades.transform, "Upgrade Hint",
             "More Supply Routes = permanent Blood/sec.\n" +
             "Scholars amplify production; Hunters add their own.", 18,
@@ -498,7 +513,7 @@ public sealed class MourneveilCastleHub : MonoBehaviour
             ButtonAt(servants.transform, "Assign " + role, role.ToString().ToUpperInvariant(),
                 x, y, 217, 58, () => AssignSelectedRole(role), Burgundy);
         }
-        Label(servants.transform, "Servants Hint", "Training costs 15 Blood. First recruit: turn a human in the park.",
+        Label(servants.transform, "Servants Hint", "Training costs 15 Blood. Read LETTERS to invite allies.",
             15, Muted, TextAlignmentOptions.Left, 5, 533, 480, 48);
 
         GameObject expeditions = Page(Tab.Expeditions);
@@ -518,6 +533,78 @@ public sealed class MourneveilCastleHub : MonoBehaviour
             () => { parkGame.SaveNow(); RefreshData(); }, Burgundy);
         Label(chronicle.transform, "Save Reminder", "Your existing Park save file is reused. No new save slot is created.",
             17, Muted, TextAlignmentOptions.Left, 5, 507, 474, 72);
+    }
+
+    private void BuildLetter(Transform parent, MourneveilSanctuary.Letter offer, float top)
+    {
+        RectTransform card = RectAt(parent, "Letter from " + offer.Name, 3f, top, 490f, 268f);
+        FullImage(card, "Paper", new Color(0.17f, 0.075f, 0.098f, 0.90f));
+        FullImage(RectAt(card, "Rule", 0, 0, 490, 2), "Line", Line);
+        string title = offer.Name.ToUpperInvariant() + "   /   " + offer.Role.ToString().ToUpperInvariant();
+        Label(card, "Sender", title, 20, Gold, TextAlignmentOptions.Left, 16, 10, 300, 30);
+        Label(card, "Supply", "ROUTE LV " + offer.Routes, 15, Muted,
+            TextAlignmentOptions.Right, 313, 10, 160, 30);
+        // Start each sentence on a fresh line. Explicit wrapping also covers
+        // longer sentences regardless of the project's default TMP settings.
+        TMP_Text message = Label(card, "Letter", offer.Text.Replace(". ", ".\n"), 18, Gold,
+            TextAlignmentOptions.TopLeft, 16, 45, 458, 84);
+        message.fontStyle = FontStyles.Italic;
+        message.enableAutoSizing = false;
+        message.textWrappingMode = TextWrappingModes.Normal;
+        message.overflowMode = TextOverflowModes.Overflow;
+
+        TMP_Text status = Label(card, "Journey", "", 16, Muted,
+            TextAlignmentOptions.TopLeft, 16, 133, 458, 62);
+        status.enableAutoSizing = false;
+        status.textWrappingMode = TextWrappingModes.Normal;
+        status.overflowMode = TextOverflowModes.Overflow;
+        Button welcome = ButtonAt(card, "Welcome " + offer.Name, "WELCOME", 16, 202, 458, 51,
+            () =>
+            {
+                if (!inCastle || activeTab != Tab.Letters) return;
+                parkGame.WelcomeGuest(offer);
+                RefreshData();
+            }, Burgundy);
+        letterCards.Add(new LetterCard { offer = offer, status = status, welcome = welcome,
+            caption = welcome.GetComponentInChildren<TextMeshProUGUI>(true) });
+    }
+
+    private void RefreshLetters(ParkProgress s)
+    {
+        // An existing pledge for Silas counts even before his journey is paid for.
+        MourneveilSanctuary.Letter silas = MourneveilSanctuary.Silas;
+        bool silasFirst = MourneveilSanctuary.Resident(s, silas) == null &&
+            MourneveilSanctuary.Cost(s, silas) == silas.Provisions;
+
+        foreach (LetterCard card in letterCards)
+        {
+            MourneveilSanctuary.Letter offer = card.offer;
+            ParkFollower ally = MourneveilSanctuary.Resident(s, offer);
+            int cost = MourneveilSanctuary.Cost(s, offer);
+            bool covered = cost < offer.Provisions;
+            card.welcome.interactable = MourneveilSanctuary.CanWelcome(s, offer);
+            if (ally != null)
+            {
+                card.status.text = "Joined freely. Current role: " + ally.role + ".\n" +
+                    (covered ? "Rowen shared his supplies." : "The hall provided the supplies.");
+                card.caption.text = "AT HOME IN THE ASHEN HALL";
+                continue;
+            }
+
+            string requirement = s.supplyNetworkLevel < offer.Routes
+                ? "Open UPGRADES and reach Supply Route " + offer.Routes + "."
+                : s.blood < cost ? "Gather " + Mathf.CeilToInt(cost - s.blood) + " more Blood for the journey."
+                : "Ready to travel. No turning required.";
+            string hint;
+            if (covered)
+                hint = "Rowen has set aside " + (offer.Provisions - cost) + " Blood for " + offer.Name + ".";
+            else if (offer == MourneveilSanctuary.Iva && silasFirst)
+                hint = "Rowen will help Silas first, then Iva.";
+            else
+                hint = "Spare someone unseen to halve " + offer.Name + "'s cost.";
+            card.status.text = requirement + "\n" + hint;
+            card.caption.text = "WELCOME " + offer.Name.ToUpperInvariant() + "   /   " + cost + " BLOOD";
+        }
     }
 
     private void AssignSelectedRole(ParkFollowerRole role)
@@ -550,6 +637,7 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         suspicionText.text = s.suspicion.ToString("0") + "%";
 
         int followers = s.followers == null ? 0 : s.followers.Count;
+        if (activeTab == Tab.Letters) RefreshLetters(s);
 
         // Each goal comes directly from the saved game state. No separate
         // quest flags, no duplicated progress, and no endless fallback task.
@@ -558,10 +646,11 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         {
             objectiveStage = 0;
             objectiveTitle.text = "NEXT OBJECTIVE  /  FIRST SUPPLY ROUTE";
-            if (s.blood < 30f)
+            if (s.blood < parkGame.NetworkUpgradeCost)
             {
-                objectiveProgress.text = "Gather 30 Blood  (" + s.blood.ToString("0") + "/30)";
-                objectiveNext.text = "Gather Blood or hunt to afford your first route.";
+                objectiveProgress.text = "Gather Blood  (" + Mathf.FloorToInt(s.blood) + "/" +
+                    parkGame.NetworkUpgradeCost + ")";
+                objectiveNext.text = "GATHER animal blood here or hunt in the park.";
             }
             else
             {
@@ -574,7 +663,7 @@ public sealed class MourneveilCastleHub : MonoBehaviour
             objectiveStage = 1;
             objectiveTitle.text = "NEXT OBJECTIVE  /  FIRST VAMPIRE";
             objectiveProgress.text = "Recruit your first vampire  (0/1)";
-            objectiveNext.text = "In the park, try ATTEMPT TURNING.";
+            objectiveNext.text = "Welcome a volunteer via LETTERS or turn a human in the park.";
         }
         else if (s.supplyNetworkLevel < 2)
         {
@@ -588,7 +677,7 @@ public sealed class MourneveilCastleHub : MonoBehaviour
             objectiveStage = 3;
             objectiveTitle.text = "NEXT OBJECTIVE  /  GROW THE DYNASTY";
             objectiveProgress.text = "Recruit a second vampire  (1/2)";
-            objectiveNext.text = "Your first ally is recruited. Find a second one.";
+            objectiveNext.text = "Read LETTERS or try a turning. Two allies open the way.";
         }
         else if (s.supplyNetworkLevel < 3)
         {
@@ -647,7 +736,7 @@ public sealed class MourneveilCastleHub : MonoBehaviour
             "Guardian: " + parkGame.CountRole(ParkFollowerRole.Guardian);
         if (followers == 0)
         {
-            servantSelectionInfo.text = "No servants yet.\n\nHunt in the park and use ATTEMPT TURNING.";
+            servantSelectionInfo.text = "No allies yet.\n\nRead LETTERS or try ATTEMPT TURNING in the park.";
         }
         else
         {
