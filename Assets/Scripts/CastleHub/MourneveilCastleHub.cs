@@ -58,7 +58,7 @@ public sealed class MourneveilCastleHub : MonoBehaviour
     private sealed class LetterCard
     {
         public MourneveilSanctuary.Letter offer;
-        public TMP_Text status, caption;
+        public TMP_Text status, caption, message;
         public Button welcome;
     }
     private Button upgradeButton;
@@ -72,7 +72,17 @@ public sealed class MourneveilCastleHub : MonoBehaviour
     private float nextRefresh;
     private TMP_Text parkShortcutWarning;
     private float warningUntil;
-    private Button parkShortcut;
+    private Button parkShortcut, revisit, gather, enterPark, overviewAction;
+    private MourneveilHallReturn story;
+    private MourneveilThreshold threshold;
+    private Button hearKnock;
+    private TMP_Text chronicleFoot;
+    private const string SaveHint = "Autosave is on. Saving also keeps the last memory above.";
+    private CanvasScaler castleScale;
+    private string fullOverview;
+    private TMP_Text saveCaption;
+    private float showSaveResultUntil;
+    private bool StoryOpen { get { return parkGame != null && parkGame.HallStoryVisible; } }
 
     private void Awake()
     {
@@ -93,7 +103,7 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         CreateCastleCanvas();
         initialized = true;
         // The prologue promises a first hunt. On later visits respect the Inspector default.
-        if (startInCastle && !parkGame.FirstNightActive && !parkGame.FirstParkVisit && parkGame.State.currentHuman == null) EnterCastle(false);
+        if ((startInCastle || ThresholdRules.Pending(parkGame.State)) && !parkGame.FirstNightActive && !parkGame.FirstParkVisit && parkGame.State.currentHuman == null) EnterCastle(false);
         else LeaveCastle(false);
     }
 
@@ -103,6 +113,14 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         if (!inCastle && parkShortcut.gameObject.activeSelf == parkGame.FirstNightActive)
             parkShortcut.gameObject.SetActive(!parkGame.FirstNightActive);
         if (parkGame.FirstNightActive) return;
+        // The small buttons at the bottom must be reachable on wide monitors.
+        if (castleScale != null) castleScale.matchWidthOrHeight = Screen.width * 9 > Screen.height * 16 ? 1f : 0f;
+        if (StoryOpen)
+        {
+            if (!threshold.gameObject.activeSelf && !parkGame.State.guidedHall &&
+                (CastleKeyJustPressed() || EscapeJustPressed())) EndStory();
+            return;
+        }
         if (CastleKeyJustPressed())
         {
             if (inCastle) LeaveCastle(true);
@@ -198,19 +216,21 @@ public sealed class MourneveilCastleHub : MonoBehaviour
             return;
         }
         if (inCastle) return;
-        if (save) parkGame.SaveNow();
+        if (save) parkGame.SaveCheckpoint();
         inCastle = true;
         SuspendParkActors();
         root.gameObject.SetActive(true);
         parkShortcut.gameObject.SetActive(false);
         CloseDrawer();
-        RefreshData();
+        if (AshenHallRules.NeedsWelcome(parkGame.State)) StartStory();
+        else RefreshData();
     }
 
     private void LeaveCastle(bool save)
     {
         if (!initialized) return;
-        if (save && inCastle) parkGame.SaveNow();
+        if (StoryOpen) return;
+        if (save && inCastle) parkGame.SaveCheckpoint();
         inCastle = false;
         CloseDrawer();
         root.gameObject.SetActive(false);
@@ -274,7 +294,8 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920, 1080);
         scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-        scaler.matchWidthOrHeight = 0.5f;
+        castleScale = scaler;
+        scaler.matchWidthOrHeight = Screen.width * 9 > Screen.height * 16 ? 1f : 0f;
 
         // The PARK button is outside the Castle overlay so it remains accessible.
         parkShortcut = ButtonAt(host.transform, "Open Castle Shortcut", "ASHEN HALL  [H]",
@@ -339,17 +360,153 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         BuildPages();
 
         // Accessible, small calls to action. Neither is a wide permanent panel.
-        ButtonAt(root, "Gather Blood", "GATHER  +1 BLOOD", 750, 980, 236, 58, GatherBlood, Burgundy);
-        ButtonAt(root, "Enter Park", "ENTER THE PARK", 1490, 968, 338, 72,
+        gather = ButtonAt(root, "Gather Blood", "GATHER  +1 BLOOD", 750, 980, 236, 58, GatherBlood, Burgundy);
+        enterPark = ButtonAt(root, "Enter Park", "ENTER THE PARK", 1490, 968, 338, 72,
             () => LeaveCastle(true), Burgundy);
         infoNote = Label(root, "Castle Tiny Hint", "Hover a tab to peek  |  Click to pin  |  H: Park  |  Esc: close",
             17, Gold, TextAlignmentOptions.Center, 995, 994, 450, 45);
+
+        RectTransform backdrop = Rect("The First Light", root);
+        Stretch(backdrop);
+        story = backdrop.gameObject.AddComponent<MourneveilHallReturn>();
+        story.Initialize(parkGame, EndStory);
+        RectTransform porch = Rect("A Knock Below", root);
+        Stretch(porch);
+        threshold = porch.gameObject.AddComponent<MourneveilThreshold>();
+        threshold.Initialize(parkGame, EndThreshold);
 
         if (EventSystem.current == null)
         {
             Debug.LogWarning("[Mourneveil Castle] No EventSystem found. Castle buttons require one (GameObject > UI > Event System).");
         }
         root.gameObject.SetActive(false);
+    }
+
+    private void StartStory()
+    {
+        if (!inCastle || StoryOpen || parkGame.State.hallCacheOpened ||
+            parkGame.FirstNightActive || parkGame.State.currentHuman != null) return;
+        if (ThresholdRules.Pending(parkGame.State)) return;
+        PrepareStory();
+        story.Show();
+    }
+
+    private void StartThreshold()
+    {
+        if (!inCastle || StoryOpen || parkGame.FirstNightActive || parkGame.State.currentHuman != null) return;
+        if (!ThresholdRules.Pending(parkGame.State))
+        {
+            if (!ThresholdRules.Begin(parkGame.State)) return;
+            parkGame.SaveCheckpoint();
+        }
+        PrepareStory();
+        threshold.Show();
+    }
+
+    private void EndThreshold(bool read)
+    {
+        if (!StoryOpen || parkGame.State.thresholdStep != ThresholdStep.Done) return;
+        threshold.gameObject.SetActive(false);
+        RestoreHall();
+        if (read) { pinned = true; OpenTab(Tab.Letters); }
+    }
+
+    private void PrepareStory()
+    {
+        parkGame.HallStoryVisible = true;
+        CloseDrawer();
+        pointerOverTab = pointerOverDrawer = false;
+        drawerGroup.alpha = 0f;
+        drawerGroup.blocksRaycasts = drawerGroup.interactable = false;
+        drawer.anchoredPosition = new Vector2(-590f,-186f);
+        foreach (Button b in tabs.Values) b.gameObject.SetActive(false);
+        SetHallControls(false);
+    }
+
+    private void EndStory()
+    {
+        if (!StoryOpen || AshenHallRules.NeedsWelcome(parkGame.State)) return;
+        story.gameObject.SetActive(false);
+        RestoreHall();
+    }
+
+    private void RestoreHall()
+    {
+        parkGame.HallStoryVisible = false;
+        SetHallControls(true);
+        CloseDrawer();
+        RefreshData();
+    }
+
+    // Reassert ordering once if the restoration or resident layers were created later.
+    private void LateUpdate()
+    {
+        if (!StoryOpen || threshold == null || story == null) return;
+        Transform front = threshold.gameObject.activeSelf ? threshold.transform : story.transform;
+        if (front.GetSiblingIndex() != root.childCount - 1) front.SetAsLastSibling();
+    }
+
+    private void SetHallControls(bool visible)
+    {
+        gather.gameObject.SetActive(visible);
+        enterPark.gameObject.SetActive(visible);
+        infoNote.gameObject.SetActive(visible);
+        objectiveGroup.gameObject.SetActive(visible);
+        objectiveCompletionNotice.gameObject.SetActive(visible);
+        bloodText.transform.parent.gameObject.SetActive(visible);
+        drawer.gameObject.SetActive(visible);
+    }
+
+    private bool TabAvailable(Tab tab)
+    {
+        ParkProgress s = parkGame.State;
+        if (!s.guidedHall) return true;
+        if (!s.hallCacheOpened) return false;
+        switch (tab)
+        {
+            case Tab.Upgrades: return s.supplyNetworkLevel > 0 || s.blood >= parkGame.NetworkUpgradeCost;
+            case Tab.Letters:
+            case Tab.Expeditions: return s.supplyNetworkLevel > 0;
+            case Tab.Servants: return AshenHallRules.ShowOrders(s);
+            default: return true;
+        }
+    }
+
+    private void RefreshAccess(ParkProgress s)
+    {
+        if (activeTab != Tab.None && !TabAvailable(activeTab)) CloseDrawer();
+        int slot = 0;
+        foreach (KeyValuePair<Tab,Button> entry in tabs)
+        {
+            bool visible = TabAvailable(entry.Key);
+            entry.Value.gameObject.SetActive(visible);
+            if (visible && s.guidedHall)
+            {
+                RectTransform tabRect = (RectTransform)entry.Value.transform;
+                tabRect.anchoredPosition = new Vector2(18f,-264f-60f*slot++);
+            }
+        }
+        revisit.gameObject.SetActive(!s.guidedHall && !s.hallCacheOpened);
+        hearKnock.gameObject.SetActive(ThresholdRules.Eligible(s));
+        chronicleFoot.text = s.thresholdStep == ThresholdStep.Done ? ThresholdRules.Memory(s) : SaveHint;
+        bool routeVisible = TabAvailable(Tab.Upgrades);
+        overviewAction.gameObject.SetActive(routeVisible);
+        if (!s.guidedHall) return;
+        bool route = s.supplyNetworkLevel > 0;
+        bool ally = AshenHallRules.ShowOrders(s);
+        if (!route)
+        {
+            overviewInfo.text = "A single flame burns under the chapel. The castle is still out of reach.\n\n" +
+                (routeVisible ? "We have enough Blood. Open UPGRADES to establish a Supply Route." :
+                "Use GATHER to collect animal blood. You can also return to the park with H.\n\n" +
+                "At " + parkGame.NetworkUpgradeCost + " Blood you can establish your first Supply Route.");
+        }
+        else if (!ally)
+        {
+            overviewInfo.text = "The first supply route is open. It brings animal blood to the hall, even while you hunt.\n\n" +
+                "Two letters have arrived. Read LETTERS to invite a volunteer.";
+        }
+        else overviewInfo.text = fullOverview;
     }
 
     private void CreateHud()
@@ -416,6 +573,7 @@ public sealed class MourneveilCastleHub : MonoBehaviour
 
     private void OpenTab(Tab tab)
     {
+        if (StoryOpen || !TabAvailable(tab)) { CloseDrawer(); return; }
         activeTab = tab;
         closeAt = -1f;
         foreach (KeyValuePair<Tab, GameObject> pair in pages)
@@ -431,11 +589,11 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         {
             case Tab.Overview: description = "Your bloodline, your next step."; break;
             case Tab.Upgrades: description = "Invest in quiet, enduring power."; break;
-            case Tab.Servants: description = "Assign roles here. Open LETTERS to invite volunteers."; break;
+            case Tab.Servants: description = "Choose roles for the vampires of the hall."; break;
             case Tab.Expeditions: description = "Active hunting is always your choice."; break;
             case Tab.Chronicle: description = "What the night remembers."; break;
             case Tab.Letters:
-                description = "Two vampires offer their help. Provisions for travel cost Blood. No Soul is spent.";
+                description = "Travel provisions cost Blood. No Soul is spent.";
                 break;
         }
         drawerDescription.text = description;
@@ -478,10 +636,15 @@ public sealed class MourneveilCastleHub : MonoBehaviour
             "Rowen lit the old hall beneath the chapel.\nOur castle is still out of reach.\n\n" +
             "Gather animal blood or visit the park.\nBuy a Supply Route in UPGRADES.\n\n" +
             "Read LETTERS to welcome allies,\nor attempt a turning in the park.\n\nTwo vampires and three routes open the library.",
-            21, Gold, TextAlignmentOptions.TopLeft, 5, 12, 482, 398);
-        ButtonAt(overview.transform, "Overview to Upgrades", "VIEW UPGRADES", 3, 436,
+            21, Gold, TextAlignmentOptions.TopLeft, 5, 12, 482, 336);
+        hearKnock = ButtonAt(overview.transform, "Threshold", "A KNOCK AT THE DOOR", 3, 360,
+            476, 54, StartThreshold, Ink);
+        fullOverview = overviewInfo.text.Replace("Rowen lit the old hall", "We lit the old hall");
+        overviewAction = ButtonAt(overview.transform, "Overview to Upgrades", "VIEW UPGRADES", 3, 436,
             476, 58, () => { pinned = true; OpenTab(Tab.Upgrades); }, Burgundy);
 
+        revisit = ButtonAt(overview.transform, "Revisit Hall", "THE MUSIC BOX", 3, 511,
+            476, 54, StartStory, Ink);
         GameObject letters = Page(Tab.Letters);
         BuildLetter(letters.transform, MourneveilSanctuary.Silas, 0f);
         BuildLetter(letters.transform, MourneveilSanctuary.Iva, 281f);
@@ -490,7 +653,11 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         upgradeInfo = PageText(upgrades.transform, "Upgrade Stats", "", 22,
             Gold, TextAlignmentOptions.TopLeft, 5, 20, 488, 285);
         upgradeButton = ButtonAt(upgrades.transform, "Buy Supply", "BUY SUPPLY ROUTE", 3,
-            329, 476, 72, () => { parkGame.BuySupplyNetwork(); RefreshData(); }, Burgundy);
+            329, 476, 72, () => {
+                if (!inCastle || StoryOpen || activeTab != Tab.Upgrades) return;
+                parkGame.BuySupplyNetwork();
+                RefreshData();
+            }, Burgundy);
         upgradeButtonText = upgradeButton.GetComponentInChildren<TextMeshProUGUI>(true);
         PageText(upgrades.transform, "Upgrade Hint",
             "More Supply Routes = permanent Blood/sec.\n" +
@@ -532,9 +699,17 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         GameObject chronicle = Page(Tab.Chronicle);
         chronicleInfo = PageText(chronicle.transform, "The Chronicle", "", 20,
             Gold, TextAlignmentOptions.TopLeft, 4, 22, 476, 340);
-        ButtonAt(chronicle.transform, "Save Castle Progress", "SAVE PROGRESS", 4, 419, 474, 68,
-            () => { parkGame.SaveNow(); RefreshData(); }, Burgundy);
-        PageText(chronicle.transform, "Save Reminder", "Your existing Park save file is reused. No new save slot is created.",
+        Button saveButton = ButtonAt(chronicle.transform, "Save Castle Progress", "SAVE PROGRESS", 4, 419, 474, 68,
+            () => {
+                bool saved = parkGame.SaveCheckpoint();
+                saveCaption.text = saved ? "SAVED" : "SAVE FAILED   /   TRY AGAIN";
+#if UNITY_EDITOR
+                if (saved && MourneveilFirstNight.Preview) saveCaption.text = "SAVED IN PREVIEW";
+#endif
+                showSaveResultUntil = Time.unscaledTime + 2f;
+            }, Burgundy);
+        saveCaption = saveButton.GetComponentInChildren<TMP_Text>(true);
+        chronicleFoot = PageText(chronicle.transform, "Save Reminder", SaveHint,
             17, Muted, TextAlignmentOptions.Left, 5, 507, 474, 72);
     }
 
@@ -568,7 +743,7 @@ public sealed class MourneveilCastleHub : MonoBehaviour
                 parkGame.WelcomeGuest(offer);
                 RefreshData();
             }, Burgundy);
-        letterCards.Add(new LetterCard { offer = offer, status = status, welcome = welcome,
+        letterCards.Add(new LetterCard { offer = offer, status = status, welcome = welcome, message = message,
             caption = welcome.GetComponentInChildren<TextMeshProUGUI>(true) });
     }
 
@@ -577,19 +752,25 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         // An existing pledge for Silas counts even before his journey is paid for.
         MourneveilSanctuary.Letter silas = MourneveilSanctuary.Silas;
         bool silasFirst = MourneveilSanctuary.Resident(s, silas) == null &&
-            MourneveilSanctuary.Cost(s, silas) == silas.Provisions;
+            (s.rowenPledgeMask & silas.Key) == 0;
 
         foreach (LetterCard card in letterCards)
         {
             MourneveilSanctuary.Letter offer = card.offer;
             ParkFollower ally = MourneveilSanctuary.Resident(s, offer);
             int cost = MourneveilSanctuary.Cost(s, offer);
-            bool covered = cost < offer.Provisions;
+            bool covered = (s.rowenPledgeMask & offer.Key) != 0;
+            int saving = ThresholdRules.Saving(s, offer);
+            if (s.thresholdStep == ThresholdStep.Done && offer == silas)
+                card.message.text = "I'll pack up my camp at the mill.\nSend provisions and I'll hunt for the hall.";
+            if (saving > 0 && offer == MourneveilSanctuary.Iva)
+                card.message.text = "Silas left my marks beneath the sill.\nI'll use the culvert when the second route opens.";
             card.welcome.interactable = MourneveilSanctuary.CanWelcome(s, offer);
             if (ally != null)
             {
                 card.status.text = "Joined freely. Current role: " + ally.role + ".\n" +
-                    (covered ? "Rowen shared his supplies." : "The hall provided the supplies.");
+                    (covered ? "Rowen shared his supplies." : "The hall provided the supplies.") +
+                    (saving > 0 ? " Shortcut saved " + saving + "." : "");
                 card.caption.text = "AT HOME IN THE ASHEN HALL";
                 continue;
             }
@@ -599,12 +780,16 @@ public sealed class MourneveilCastleHub : MonoBehaviour
                 : s.blood < cost ? "Gather " + Mathf.CeilToInt(cost - s.blood) + " more Blood for the journey."
                 : "Ready to travel. No turning required.";
             string hint;
-            if (covered)
-                hint = "Rowen has set aside " + (offer.Provisions - cost) + " Blood for " + offer.Name + ".";
+            if (saving > 0)
+                hint = "Shortcut saves " + saving + " Blood." + (covered ?
+                    " Rowen covers " + offer.Provisions / 2 + "." : silasFirst && offer != silas ?
+                    " Rowen helps Silas first." : " Mercy can lower the cost further.");
+            else if (covered)
+                hint = "Rowen has set aside " + offer.Provisions / 2 + " Blood for " + offer.Name + ".";
             else if (offer == MourneveilSanctuary.Iva && silasFirst)
                 hint = "Rowen will help Silas first, then Iva.";
             else
-                hint = "Spare someone unseen to halve " + offer.Name + "'s cost.";
+                hint = "Spare someone unseen to halve " + offer.Name + "'s base cost.";
             card.status.text = requirement + "\n" + hint;
             card.caption.text = "WELCOME " + offer.Name.ToUpperInvariant() + "   /   " + cost + " BLOOD";
         }
@@ -623,9 +808,13 @@ public sealed class MourneveilCastleHub : MonoBehaviour
 
     private void GatherBlood()
     {
+        if (StoryOpen || !inCastle) return;
         // Intentionally simple v1.0a clicker action: uses the EXISTING ParkProgress.
         // ParkGame already autosaves every 15 seconds and owns the persistence.
         parkGame.State.blood += 1f;
+        if (parkGame.State.guidedHall && parkGame.State.supplyNetworkLevel == 0 &&
+            parkGame.State.blood >= parkGame.NetworkUpgradeCost &&
+            parkGame.State.blood - 1f < parkGame.NetworkUpgradeCost) parkGame.SaveCheckpoint();
         RefreshData();
     }
 
@@ -633,6 +822,10 @@ public sealed class MourneveilCastleHub : MonoBehaviour
     {
         if (parkGame == null || parkGame.State == null || root == null) return;
         ParkProgress s = parkGame.State;
+        if (StoryOpen) return;
+        if (inCastle && ThresholdRules.Pending(s)) { StartThreshold(); return; }
+        RefreshAccess(s);
+        if (Time.unscaledTime >= showSaveResultUntil) saveCaption.text = "SAVE PROGRESS";
         bloodText.text = s.blood.ToString("0.0");
         productionText.text = "+" + parkGame.BloodPerSecond.ToString("0.00") + "/s";
         humanityText.text = s.humanity.ToString("0") + "%";
@@ -765,7 +958,7 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         return (RectTransform)obj.transform;
     }
 
-    private static RectTransform RectAt(Transform parent, string name, float x, float y,
+    internal static RectTransform RectAt(Transform parent, string name, float x, float y,
         float width, float height)
     {
         RectTransform r = Rect(name, parent);
@@ -785,7 +978,7 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         r.offsetMax = Vector2.zero;
     }
 
-    private static Image FullImage(RectTransform parent, string name, Color color)
+    internal static Image FullImage(RectTransform parent, string name, Color color)
     {
         RectTransform r = Rect(name, parent);
         Stretch(r);
@@ -797,7 +990,7 @@ public sealed class MourneveilCastleHub : MonoBehaviour
 
     // v1.9.6a. Body copy wraps independently of the global TMP settings.
     // Keep the text inside its own rectangle, above the page buttons.
-    private static TMP_Text PageText(Transform parent, string name, string content, int fontSize,
+    internal static TMP_Text PageText(Transform parent, string name, string content, int fontSize,
         Color color, TextAlignmentOptions alignment, float x, float y, float w, float h)
     {
         TMP_Text body = Label(parent, name, content, fontSize, color, alignment, x, y, w, h);
@@ -807,7 +1000,7 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         return body;
     }
 
-    private static TMP_Text Label(Transform parent, string name, string content, int fontSize,
+    internal static TMP_Text Label(Transform parent, string name, string content, int fontSize,
         Color color, TextAlignmentOptions alignment, float x, float y, float w, float h)
     {
         RectTransform r = RectAt(parent, name, x, y, w, h);
@@ -821,7 +1014,7 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         return txt;
     }
 
-    private static Button ButtonAt(Transform parent, string name, string title, float x, float y,
+    internal static Button ButtonAt(Transform parent, string name, string title, float x, float y,
         float w, float h, UnityEngine.Events.UnityAction action, Color color)
     {
         RectTransform r = RectAt(parent, name, x, y, w, h);

@@ -38,7 +38,8 @@ public static class MourneveilSanctuary
 
     public static int Cost(ParkProgress s, Letter letter)
     {
-        return (s.rowenPledgeMask & letter.Key) == 0 ? letter.Provisions : letter.Provisions / 2;
+        int baseCost = (s.rowenPledgeMask & letter.Key) == 0 ? letter.Provisions : letter.Provisions / 2;
+        return System.Math.Max(0, baseCost - ThresholdRules.Saving(s, letter));
     }
 
     // Only a genuinely undetected approach qualifies. No bonus for provoking
@@ -63,7 +64,7 @@ public static class MourneveilSanctuary
     public static bool CanWelcome(ParkProgress s, Letter letter)
     {
         return s != null && (letter == Silas || letter == Iva) && s.currentHuman == null &&
-            s.supplyNetworkLevel >= letter.Routes && Resident(s, letter) == null &&
+            !ThresholdRules.Pending(s) && s.supplyNetworkLevel >= letter.Routes && Resident(s, letter) == null &&
             s.blood >= Cost(s, letter);
     }
 

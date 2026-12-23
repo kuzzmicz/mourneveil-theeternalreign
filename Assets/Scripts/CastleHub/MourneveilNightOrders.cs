@@ -175,6 +175,7 @@ public sealed class MourneveilNightOrders : MonoBehaviour
         if (!ready) return;
 
         bool inHall = castleRoot != null && castleRoot.gameObject.activeInHierarchy &&
+                      !parkGame.HallStoryVisible && AshenHallRules.ShowOrders(parkGame.State) &&
                       (library == null || !library.IsOpen);
         if (deskButton != null && deskButton.gameObject.activeSelf != inHall)
             deskButton.gameObject.SetActive(inHall);

@@ -79,6 +79,23 @@ public static class MourneveilFirstNight
         UnityEngine.Debug.Log("[First Night] Preview ON. Play Park. Stop and Play to resume. Use regular save to leave.");
     }
 
+    [UnityEditor.MenuItem(Menu + "Preview first route")]
+    private static void PreviewRoute()
+    {
+        if (!CanChangeMode()) return;
+        var sample = new ParkProgress {
+            firstHuntTutorialCompleted = true, firstHuntSpared = true, guidedHall = true,
+            hallCandle = true, hallNotes = 3, hallCacheOpened = true, simpleHuntMenu = true,
+            encountersResolved = 1, rowenPledgeMask = 1, blood = 30f
+        };
+        PreviewJson = UnityEngine.JsonUtility.ToJson(sample);
+        UnityEditor.SessionState.SetBool(Flag, true);
+        UnityEngine.Debug.Log("[The Knock] Temporary preview ready. Play Park and buy the first Supply Route.");
+    }
+
+    [UnityEditor.MenuItem(Menu + "Preview first route", true)]
+    private static bool CanPreviewRoute() { return CanChangeMode(); }
+
     [UnityEditor.MenuItem(Menu + "Use regular save")]
     private static void EndPreview()
     {
