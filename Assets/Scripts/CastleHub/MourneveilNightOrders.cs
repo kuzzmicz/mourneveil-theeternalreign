@@ -851,7 +851,7 @@ public sealed class MourneveilNightOrders : MonoBehaviour
         // An unobtrusive scene trigger — nothing covers the artwork by default.
         deskButton = ButtonAt(castleRoot, "Night Orders Desk", "NIGHT ORDERS",
             1075f, 916f, 280f, 52f, TogglePinnedPanel, InkFaint);
-        deskCaption = deskButton.GetComponentInChildren<TMP_Text>();
+        deskCaption = deskButton.GetComponentInChildren<TMP_Text>(true);
         MourneveilCastleHoverZone triggerHover =
             deskButton.gameObject.AddComponent<MourneveilCastleHoverZone>();
         triggerHover.enter = () => { overDesk = true; closeAt = -1f; PreviewPanel(); };
@@ -879,7 +879,7 @@ public sealed class MourneveilNightOrders : MonoBehaviour
             17, Gold, TextAlignmentOptions.Left, 22f, 122f, 377f, 43f);
         hunterTalentButton = ButtonAt(drawer, "Choose Hunter Talent", "TALENT AT LV 3",
             402f, 124f, 124f, 35f, () => OpenTalentCard(ParkFollowerRole.Hunter), InkFaint);
-        hunterTalentCaption = hunterTalentButton.GetComponentInChildren<TMP_Text>();
+        hunterTalentCaption = hunterTalentButton.GetComponentInChildren<TMP_Text>(true);
         hunterTalentCaption.fontSize = 11f;
         hunterPrevButton = ButtonAt(drawer, "Previous Hunter", "PREV", 22f, 166f,
             58f, 43f, () => CycleServant(ParkFollowerRole.Hunter, -1), InkFaint);
@@ -889,13 +889,13 @@ public sealed class MourneveilNightOrders : MonoBehaviour
             58f, 43f, () => CycleServant(ParkFollowerRole.Hunter, +1), InkFaint);
         hunterButton = ButtonAt(drawer, "Send Selected Hunter", "SEND HUNTER", 22f, 219f,
             504f, 49f, () => Dispatch(0), Burgundy);
-        hunterCaption = hunterButton.GetComponentInChildren<TMP_Text>();
+        hunterCaption = hunterButton.GetComponentInChildren<TMP_Text>(true);
 
         spySectionLabel = Label(drawer, "Spy Section", "SILENT NETWORK",
             17, Gold, TextAlignmentOptions.Left, 22f, 284f, 377f, 43f);
         spyTalentButton = ButtonAt(drawer, "Choose Spy Talent", "TALENT AT LV 3",
             402f, 286f, 124f, 35f, () => OpenTalentCard(ParkFollowerRole.Spy), InkFaint);
-        spyTalentCaption = spyTalentButton.GetComponentInChildren<TMP_Text>();
+        spyTalentCaption = spyTalentButton.GetComponentInChildren<TMP_Text>(true);
         spyTalentCaption.fontSize = 11f;
         spyPrevButton = ButtonAt(drawer, "Previous Spy", "PREV", 22f, 327f,
             58f, 43f, () => CycleServant(ParkFollowerRole.Spy, -1), InkFaint);
@@ -905,7 +905,7 @@ public sealed class MourneveilNightOrders : MonoBehaviour
             58f, 43f, () => CycleServant(ParkFollowerRole.Spy, +1), InkFaint);
         spyButton = ButtonAt(drawer, "Send Selected Spy", "SEND SPY", 22f, 380f,
             504f, 49f, () => Dispatch(1), Burgundy);
-        spyCaption = spyButton.GetComponentInChildren<TMP_Text>();
+        spyCaption = spyButton.GetComponentInChildren<TMP_Text>(true);
 
         activeMissionText = Label(drawer, "Active Night Orders", "", 16, Gold,
             TextAlignmentOptions.Left, 24f, 448f, 496f, 114f);
@@ -924,11 +924,11 @@ public sealed class MourneveilNightOrders : MonoBehaviour
             TextAlignmentOptions.Left, 12f, 40f, 490f, 62f);
         whisperCautiousButton = ButtonAt(cardRect, "Choose Cautious", "PLAY SAFE", 12f, 112f,
             243f, 59f, () => DecideWhisper(1), InkFaint);
-        whisperCautiousLabel = whisperCautiousButton.GetComponentInChildren<TMP_Text>();
+        whisperCautiousLabel = whisperCautiousButton.GetComponentInChildren<TMP_Text>(true);
         whisperCautiousLabel.fontSize = 13f;
         whisperRiskButton = ButtonAt(cardRect, "Choose Risk", "TAKE THE RISK", 265f, 112f,
             243f, 59f, () => DecideWhisper(2), Burgundy);
-        whisperRiskLabel = whisperRiskButton.GetComponentInChildren<TMP_Text>();
+        whisperRiskLabel = whisperRiskButton.GetComponentInChildren<TMP_Text>(true);
         whisperRiskLabel.fontSize = 13f;
         whisperTimeLeft = Label(cardRect, "Whisper Timeout Note", "",
             12, Muted, TextAlignmentOptions.Center, 12f, 178f, 496f, 19f);
@@ -950,11 +950,11 @@ public sealed class MourneveilNightOrders : MonoBehaviour
             17, Muted, TextAlignmentOptions.Left, 18f, 79f, 485f, 93f);
         talentOptionA = ButtonAt(talentRect, "Choose First Talent", "",
             20f, 184f, 484f, 100f, () => ChooseTalent(1), Burgundy);
-        talentOptionALabel = talentOptionA.GetComponentInChildren<TMP_Text>();
+        talentOptionALabel = talentOptionA.GetComponentInChildren<TMP_Text>(true);
         talentOptionALabel.fontSize = 17f;
         talentOptionB = ButtonAt(talentRect, "Choose Second Talent", "",
             20f, 298f, 484f, 100f, () => ChooseTalent(2), Burgundy);
-        talentOptionBLabel = talentOptionB.GetComponentInChildren<TMP_Text>();
+        talentOptionBLabel = talentOptionB.GetComponentInChildren<TMP_Text>(true);
         talentOptionBLabel.fontSize = 17f;
         Label(talentRect, "Talent Permanence", 
             "A talent applies only to its matching role. Changing role can unlock a new choice.",
