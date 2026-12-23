@@ -1,0 +1,128 @@
+// v1.9.6. Zero is intentional. Old saves have no guided checkpoint.
+public enum FirstNightStep
+{
+    Free = 0, Walk = 1, Sneak = 2, Approach = 3, Listen = 4,
+    Choose = 5, Spared = 6, Fed = 7
+}
+
+public static class MourneveilFirstNight
+{
+    public static bool FinishedChoice(FirstNightStep s)
+    {
+        return s == FirstNightStep.Spared || s == FirstNightStep.Fed;
+    }
+
+    public static FirstNightStep AfterMovement(FirstNightStep s, float distance, bool sneaking)
+    {
+        if (s == FirstNightStep.Walk && distance >= 65f) return FirstNightStep.Sneak;
+        if (s == FirstNightStep.Sneak && sneaking && distance >= 35f) return FirstNightStep.Approach;
+        return s;
+    }
+
+    public static bool CanReach(FirstNightStep s, float distance, float range, bool sneaking)
+    {
+        return s == FirstNightStep.Approach && sneaking && distance <= range;
+    }
+
+    // One source of truth for the preview and the actual award.
+    public static int SmallYield(ParkHuman human, bool ambush)
+    {
+        return human.bloodYield + (ambush ? UnityEngine.Mathf.CeilToInt(human.bloodYield * 0.25f) : 0);
+    }
+
+    public static void Restore(ParkProgress p)
+    {
+        if (p.firstHuntTutorialCompleted || (int)p.firstNight < 0 ||
+            (int)p.firstNight > (int)FirstNightStep.Fed)
+            p.firstNight = FirstNightStep.Free;
+        if (p.firstNight == FirstNightStep.Free) return;
+        // A paid choice is terminal even if a stale target was serialized.
+        if (FinishedChoice(p.firstNight))
+        {
+            p.currentHuman = null;
+            return;
+        }
+        if (p.currentHuman != null && !string.IsNullOrEmpty(p.currentHuman.title)
+            && p.currentHuman.bloodYield > 0 && p.currentHuman.appearanceIndex == 0)
+        {
+            if (p.firstNight != FirstNightStep.Choose) p.firstNight = FirstNightStep.Listen;
+            p.currentEncounterAmbush = true;
+            p.currentEncounterMesmerized = false;
+        }
+        else
+        {
+            p.currentHuman = null;
+            if (p.firstNight == FirstNightStep.Listen || p.firstNight == FirstNightStep.Choose)
+                p.firstNight = FirstNightStep.Approach;
+        }
+    }
+
+#if UNITY_EDITOR
+    // SessionState survives Stop / Play and script reloads, but never a Unity restart.
+    // Preview saves are JSON in editor memory only. They never touch either disk save.
+    private const string Flag = "Mourneveil.FirstNight.Preview";
+    private const string Data = "Mourneveil.FirstNight.Json";
+    private const string Menu = "Tools/Mourneveil/First Night/";
+    public static bool Preview { get { return UnityEditor.SessionState.GetBool(Flag, false); } }
+    public static string PreviewJson
+    {
+        get { return UnityEditor.SessionState.GetString(Data, ""); }
+        set { UnityEditor.SessionState.SetString(Data, value); }
+    }
+
+    [UnityEditor.MenuItem(Menu + "New preview")]
+    private static void NewPreview()
+    {
+        if (UnityEditor.EditorApplication.isPlayingOrWillChangePlaymode) return;
+        PreviewJson = "";
+        UnityEditor.SessionState.SetBool(Flag, true);
+        UnityEngine.Debug.Log("[First Night] Preview ON. Play Park. Stop and Play to resume. Use regular save to leave.");
+    }
+
+    [UnityEditor.MenuItem(Menu + "Use regular save")]
+    private static void EndPreview()
+    {
+        if (UnityEditor.EditorApplication.isPlayingOrWillChangePlaymode) return;
+        UnityEditor.SessionState.SetBool(Flag, false);
+        UnityEngine.Debug.Log("[First Night] Preview OFF. Next Play uses your normal Park save.");
+    }
+
+    [UnityEditor.MenuItem(Menu + "New preview", true)]
+    private static bool CanStartPreview() { return CanChangeMode(); }
+    [UnityEditor.MenuItem(Menu + "Use regular save", true)]
+    private static bool CanChangeMode() { return !UnityEditor.EditorApplication.isPlayingOrWillChangePlaymode; }
+
+    [UnityEditor.MenuItem(Menu + "Check rules")]
+    private static void CheckRules()
+    {
+        Require(AfterMovement(FirstNightStep.Walk, 100, true) == FirstNightStep.Sneak);
+        Require(AfterMovement(FirstNightStep.Sneak, 50, false) == FirstNightStep.Sneak);
+        Require(AfterMovement(FirstNightStep.Sneak, 35, true) == FirstNightStep.Approach);
+        Require(!CanReach(FirstNightStep.Walk, 0, 100, true));
+        Require(!CanReach(FirstNightStep.Approach, 101, 100, true));
+        Require(!CanReach(FirstNightStep.Approach, 80, 100, false));
+        Require(CanReach(FirstNightStep.Approach, 100, 100, true));
+        ParkProgress old = UnityEngine.JsonUtility.FromJson<ParkProgress>("{\"version\":1,\"blood\":42}");
+        Restore(old);
+        Require(old.firstNight == FirstNightStep.Free && old.blood == 42);
+        ParkProgress p = new ParkProgress { firstNight = FirstNightStep.Choose };
+        Restore(p);
+        Require(p.firstNight == FirstNightStep.Approach);
+        p.currentHuman = new ParkHuman { title = "A tired student", bloodYield = 13 };
+        p.firstNight = FirstNightStep.Choose;
+        p = UnityEngine.JsonUtility.FromJson<ParkProgress>(UnityEngine.JsonUtility.ToJson(p));
+        Restore(p);
+        Require(p.firstNight == FirstNightStep.Choose && p.currentEncounterAmbush && SmallYield(p.currentHuman, true) == 17);
+        Require(MourneveilSanctuary.RecordMercy(p) == MourneveilSanctuary.Silas);
+        p.firstNight = FirstNightStep.Spared;
+        Restore(p);
+        Require(p.currentHuman == null && MourneveilSanctuary.RecordMercy(p) == null && p.rowenPledgeMask == 1);
+        Require(FinishedChoice(FirstNightStep.Fed) && !FinishedChoice(FirstNightStep.Choose));
+        UnityEngine.Debug.Log("[Mourneveil] First Night checks passed.");
+    }
+    private static void Require(bool ok)
+    {
+        if (!ok) throw new System.InvalidOperationException("First Night check failed. See the stack trace.");
+    }
+#endif
+}
