@@ -96,6 +96,11 @@ public sealed class MourneveilParkTutorial : MonoBehaviour
         }
         // A short input guard prevents a double click from selecting the next answer.
         bool unlocked = Time.unscaledTime >= unlockAt;
+        if (shown == FirstNightStep.Choose)
+        {
+            MourneveilChimes music = GetComponent<MourneveilChimes>();
+            if (music != null && music.Playing) unlocked = false;
+        }
         listen.interactable = spare.interactable = drink.interactable = finish.interactable = unlocked;
         if (shown == FirstNightStep.Listen)
         {
@@ -140,6 +145,9 @@ public sealed class MourneveilParkTutorial : MonoBehaviour
                 emotion = DialogueEmotion.Worried;
                 break;
             case FirstNightStep.Choose:
+                MourneveilChimes music = GetComponent<MourneveilChimes>();
+                if (music == null) music = gameObject.AddComponent<MourneveilChimes>();
+                music.Demonstrate(null);
                 cue.text = "THREE NOTES   /   The stranger hums a tune. You know the next note.";
                 body.text = "You used to hum that, too.\nWe can find blood elsewhere. If you feed, take just enough to walk away.";
                 emotion = DialogueEmotion.Worried;

@@ -55,6 +55,11 @@ public class ParkProgress
     public int encountersResolved = 0;
     public bool firstHuntTutorialCompleted = false;
     public FirstNightStep firstNight;
+    // A missing flag preserves an established hall on older profiles.
+    public bool guidedHall, firstHuntSpared, hallCandle, hallCacheOpened;
+    public int hallNotes;
+    public ThresholdStep thresholdStep;
+    public ThresholdChoice thresholdChoice;
     public bool simpleHuntMenu; // Old profiles keep their expanded menu.
     public int rowenPledgeMask; // A contribution is tied to one named invitation, never to Blood/sec.
     public ParkHuman currentHuman;
@@ -527,17 +532,21 @@ public class MourneveilParkGame : MonoBehaviour
     public bool WelcomeGuest(MourneveilSanctuary.Letter letter)
     {
         if (ui != null && ui.IsHunterEncounterVisible) return false;
-        if (!MourneveilSanctuary.TryWelcome(state, letter)) return false;
+        if (HallStoryVisible || !MourneveilSanctuary.TryWelcome(state, letter)) return false;
         CommitChange();
         return true;
     }
 
     public void BuySupplyNetwork()
     {
+        if (HallStoryVisible || FirstNightActive || ThresholdRules.Pending(state) ||
+            state.currentHuman != null || AshenHallRules.NeedsWelcome(state)) return;
         int cost = NetworkUpgradeCost;
         if (state.blood < cost) return;
         state.blood -= cost;
         state.supplyNetworkLevel++;
+        // Purchase and invitation are stored together, even if the player quits on this frame.
+        if (state.supplyNetworkLevel == 1) ThresholdRules.Begin(state);
         state.lastMessage = "Your contacts secure another quiet supply route. Passive Blood production increased.";
         CommitChange();
     }
@@ -597,7 +606,12 @@ public class MourneveilParkGame : MonoBehaviour
     public void CompleteFirstHuntTutorial()
     {
         if (FirstNightActive && !MourneveilFirstNight.FinishedChoice(state.firstNight)) return;
-        if (FirstNightActive) state.simpleHuntMenu = true;
+        if (FirstNightActive)
+        {
+            state.simpleHuntMenu = true;
+            state.guidedHall = true;
+            state.firstHuntSpared = state.firstNight == FirstNightStep.Spared;
+        }
         state.firstNight = FirstNightStep.Free;
         state.firstHuntTutorialCompleted = true;
         CommitChange();
@@ -612,9 +626,17 @@ public class MourneveilParkGame : MonoBehaviour
         // Re-open the Park scene to start the tutorial from the beginning.
     }
 
+    public bool HallStoryVisible { get; internal set; }
+
+    internal bool SaveCheckpoint()
+    {
+        // Scene transitions and autosaves must preserve the Chronicle entry.
+        return SaveProgress();
+    }
+
     public void SaveNow()
     {
-        state.lastMessage = "Progress saved. The night will remember.";
+        Debug.Log("[Mourneveil] Manual save requested.");
         SaveProgress();
         Refresh();
     }
@@ -743,6 +765,10 @@ public class MourneveilParkGame : MonoBehaviour
             if (state.followers == null) state.followers = new List<ParkFollower>();
             MigrateFollowers();
             MourneveilFirstNight.Restore(state);
+            // Inline serialization can restore a null reference as an empty record.
+            if (state.currentHuman != null && string.IsNullOrEmpty(state.currentHuman.title)
+                && state.currentHuman.bloodYield <= 0) state.currentHuman = null;
+            state.hallNotes = state.hallCandle ? Mathf.Clamp(state.hallNotes, 0, 3) : 0;
             if (state.currentHuman == null)
             {
                 state.currentEncounterAmbush = false;
@@ -821,7 +847,7 @@ public class MourneveilParkGame : MonoBehaviour
         state.nextFollowerId = next;
     }
 
-    private void SaveProgress()
+    private bool SaveProgress()
     {
         try
         {
@@ -830,7 +856,7 @@ public class MourneveilParkGame : MonoBehaviour
             {
                 state.lastSavedUtcTicks = DateTime.UtcNow.Ticks;
                 MourneveilFirstNight.PreviewJson = JsonUtility.ToJson(state);
-                return;
+                return true;
             }
 #endif
             // Make a one-time copy of pre-v0.5 progress before writing upgraded JSON.
@@ -844,10 +870,12 @@ public class MourneveilParkGame : MonoBehaviour
             state.lastSavedUtcTicks = DateTime.UtcNow.Ticks;
             string json = JsonUtility.ToJson(state, true);
             File.WriteAllText(SavePath, json);
+            return true;
         }
         catch (Exception e)
         {
             Debug.LogWarning("[Mourneveil Park] Save failed: " + e.Message);
+            return false;
         }
     }
 

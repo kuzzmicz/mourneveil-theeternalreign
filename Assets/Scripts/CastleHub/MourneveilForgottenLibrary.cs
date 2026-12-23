@@ -166,6 +166,7 @@ public sealed class MourneveilForgottenLibrary : MonoBehaviour
 
     private void TryEnterLibrary()
     {
+        if (parkGame.HallStoryVisible || !AshenHallRules.ShowLibrary(parkGame.State)) return;
         if (!IsUnlocked())
         {
             ShowMessage("SEALED — RECRUIT 2 VAMPIRES AND REACH SUPPLY LV. 3", 3f);
@@ -226,6 +227,9 @@ public sealed class MourneveilForgottenLibrary : MonoBehaviour
     {
         if (parkGame == null || parkGame.State == null) return;
         bool unlocked = IsUnlocked();
+        if (doorLabel != null)
+            doorLabel.transform.parent.gameObject.SetActive(!parkGame.HallStoryVisible &&
+                AshenHallRules.ShowLibrary(parkGame.State));
         if (doorLabel != null)
             doorLabel.text = unlocked ? "THE FORGOTTEN LIBRARY  >" : "SEALED LIBRARY  [LOCKED]";
         if (headerResource != null)
