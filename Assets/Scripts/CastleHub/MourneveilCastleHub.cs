@@ -93,13 +93,16 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         CreateCastleCanvas();
         initialized = true;
         // The prologue promises a first hunt. On later visits respect the Inspector default.
-        if (startInCastle && !parkGame.FirstParkVisit && parkGame.State.currentHuman == null) EnterCastle(false);
+        if (startInCastle && !parkGame.FirstNightActive && !parkGame.FirstParkVisit && parkGame.State.currentHuman == null) EnterCastle(false);
         else LeaveCastle(false);
     }
 
     private void Update()
     {
         if (!initialized || parkGame == null) return;
+        if (!inCastle && parkShortcut.gameObject.activeSelf == parkGame.FirstNightActive)
+            parkShortcut.gameObject.SetActive(!parkGame.FirstNightActive);
+        if (parkGame.FirstNightActive) return;
         if (CastleKeyJustPressed())
         {
             if (inCastle) LeaveCastle(true);
@@ -211,13 +214,13 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         inCastle = false;
         CloseDrawer();
         root.gameObject.SetActive(false);
-        parkShortcut.gameObject.SetActive(true);
+        parkShortcut.gameObject.SetActive(!parkGame.FirstNightActive);
         RestoreParkActors();
     }
 
     private bool CanEnterCastle()
     {
-        if (parkGame.State.currentHuman != null) return false;
+        if (parkGame.FirstNightActive || parkGame.State.currentHuman != null) return false;
         GameObject parkUI = GameObject.Find("Park_Runtime_UI_v05");
         if (parkUI == null) return true;
         string[] modalNames = { "Confrontation Overlay", "Hunt Result Overlay", "Dynasty Management Overlay", "Hunter Encounter Overlay" };
@@ -329,7 +332,7 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         leftLine.raycastTarget = false;
         drawerHeading = Label(drawer, "Drawer Title", "UPGRADES", 29, Gold,
             TextAlignmentOptions.Left, 26, 22, 490, 44);
-        drawerDescription = Label(drawer, "Drawer Subtitle", "Build the fallen dynasty.", 17,
+        drawerDescription = PageText(drawer, "Drawer Subtitle", "Build the fallen dynasty.", 17,
             Muted, TextAlignmentOptions.Left, 26, 72, 490, 62);
         ButtonAt(drawer, "Close Drawer", "X", 480, 23, 49, 39, CloseDrawer, Burgundy);
         panelContents = RectAt(drawer, "Drawer Content", 24, 144, 506, 582);
@@ -471,10 +474,10 @@ public sealed class MourneveilCastleHub : MonoBehaviour
     private void BuildPages()
     {
         GameObject overview = Page(Tab.Overview);
-        overviewInfo = Label(overview.transform, "Overview Instructions",
-            "Rowen lit the old hall beneath the chapel. Our castle is still out of reach.\n\n" +
-            "Gather animal blood or visit the park. Buy a Supply Route in UPGRADES.\n\n" +
-            "Read LETTERS to welcome allies, or attempt a turning in the park. Two vampires and three routes open the library.",
+        overviewInfo = PageText(overview.transform, "Overview Instructions",
+            "Rowen lit the old hall beneath the chapel.\nOur castle is still out of reach.\n\n" +
+            "Gather animal blood or visit the park.\nBuy a Supply Route in UPGRADES.\n\n" +
+            "Read LETTERS to welcome allies,\nor attempt a turning in the park.\n\nTwo vampires and three routes open the library.",
             21, Gold, TextAlignmentOptions.TopLeft, 5, 12, 482, 398);
         ButtonAt(overview.transform, "Overview to Upgrades", "VIEW UPGRADES", 3, 436,
             476, 58, () => { pinned = true; OpenTab(Tab.Upgrades); }, Burgundy);
@@ -484,20 +487,20 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         BuildLetter(letters.transform, MourneveilSanctuary.Iva, 281f);
 
         GameObject upgrades = Page(Tab.Upgrades);
-        upgradeInfo = Label(upgrades.transform, "Upgrade Stats", "", 22,
+        upgradeInfo = PageText(upgrades.transform, "Upgrade Stats", "", 22,
             Gold, TextAlignmentOptions.TopLeft, 5, 20, 488, 285);
         upgradeButton = ButtonAt(upgrades.transform, "Buy Supply", "BUY SUPPLY ROUTE", 3,
             329, 476, 72, () => { parkGame.BuySupplyNetwork(); RefreshData(); }, Burgundy);
         upgradeButtonText = upgradeButton.GetComponentInChildren<TextMeshProUGUI>(true);
-        Label(upgrades.transform, "Upgrade Hint",
+        PageText(upgrades.transform, "Upgrade Hint",
             "More Supply Routes = permanent Blood/sec.\n" +
             "Scholars amplify production; Hunters add their own.", 18,
             Muted, TextAlignmentOptions.TopLeft, 8, 427, 465, 113);
 
         GameObject servants = Page(Tab.Servants);
-        servantsInfo = Label(servants.transform, "Dynasty Count", "", 20,
+        servantsInfo = PageText(servants.transform, "Dynasty Count", "", 20,
             Gold, TextAlignmentOptions.TopLeft, 5, 10, 474, 144);
-        servantSelectionInfo = Label(servants.transform, "Selected Vampire", "", 19,
+        servantSelectionInfo = PageText(servants.transform, "Selected Vampire", "", 19,
             Muted, TextAlignmentOptions.TopLeft, 5, 145, 474, 167);
         ButtonAt(servants.transform, "Previous Servant", "PREV", 4, 319, 217, 51,
             () => { selectedFollowerIndex--; RefreshData(); }, Ink);
@@ -513,11 +516,11 @@ public sealed class MourneveilCastleHub : MonoBehaviour
             ButtonAt(servants.transform, "Assign " + role, role.ToString().ToUpperInvariant(),
                 x, y, 217, 58, () => AssignSelectedRole(role), Burgundy);
         }
-        Label(servants.transform, "Servants Hint", "Training costs 15 Blood. Read LETTERS to invite allies.",
+        PageText(servants.transform, "Servants Hint", "Training costs 15 Blood. Read LETTERS to invite allies.",
             15, Muted, TextAlignmentOptions.Left, 5, 533, 480, 48);
 
         GameObject expeditions = Page(Tab.Expeditions);
-        expeditionInfo = Label(expeditions.transform, "Expedition Guide",
+        expeditionInfo = PageText(expeditions.transform, "Expedition Guide",
             "The park is an optional active expedition.\n\n" +
             "WASD — move  |  SHIFT — run\nCTRL — sneak  |  E — hunt\n\n" +
             "Your Supply Routes continue producing Blood during hunts.\n" +
@@ -527,11 +530,11 @@ public sealed class MourneveilCastleHub : MonoBehaviour
             () => LeaveCastle(true), Burgundy);
 
         GameObject chronicle = Page(Tab.Chronicle);
-        chronicleInfo = Label(chronicle.transform, "The Chronicle", "", 20,
+        chronicleInfo = PageText(chronicle.transform, "The Chronicle", "", 20,
             Gold, TextAlignmentOptions.TopLeft, 4, 22, 476, 340);
         ButtonAt(chronicle.transform, "Save Castle Progress", "SAVE PROGRESS", 4, 419, 474, 68,
             () => { parkGame.SaveNow(); RefreshData(); }, Burgundy);
-        Label(chronicle.transform, "Save Reminder", "Your existing Park save file is reused. No new save slot is created.",
+        PageText(chronicle.transform, "Save Reminder", "Your existing Park save file is reused. No new save slot is created.",
             17, Muted, TextAlignmentOptions.Left, 5, 507, 474, 72);
     }
 
@@ -790,6 +793,18 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         image.color = color;
         image.raycastTarget = false;
         return image;
+    }
+
+    // v1.9.6a. Body copy wraps independently of the global TMP settings.
+    // Keep the text inside its own rectangle, above the page buttons.
+    private static TMP_Text PageText(Transform parent, string name, string content, int fontSize,
+        Color color, TextAlignmentOptions alignment, float x, float y, float w, float h)
+    {
+        TMP_Text body = Label(parent, name, content, fontSize, color, alignment, x, y, w, h);
+        body.enableAutoSizing = false;
+        body.textWrappingMode = TextWrappingModes.Normal;
+        body.overflowMode = TextOverflowModes.Truncate;
+        return body;
     }
 
     private static TMP_Text Label(Transform parent, string name, string content, int fontSize,

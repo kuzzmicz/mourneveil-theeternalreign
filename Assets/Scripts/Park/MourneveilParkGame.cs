@@ -54,6 +54,8 @@ public class ParkProgress
     public string lastNightOrderReport = "";
     public int encountersResolved = 0;
     public bool firstHuntTutorialCompleted = false;
+    public FirstNightStep firstNight;
+    public bool simpleHuntMenu; // Old profiles keep their expanded menu.
     public int rowenPledgeMask; // A contribution is tied to one named invitation, never to Blood/sec.
     public ParkHuman currentHuman;
     // v0.4: persisted with the active encounter; old v1 saves default to false.
@@ -96,6 +98,7 @@ public class MourneveilParkGame : MonoBehaviour
     private float layLowCooldownRemaining;
     private bool needsLegacySaveBackup;
 
+    public bool FirstNightActive { get { return state.firstNight != FirstNightStep.Free; } }
     public bool FirstParkVisit { get; private set; }
     public ParkProgress State { get { return state; } }
     public Sprite Background { get { return parkBackground; } }
@@ -311,11 +314,47 @@ public class MourneveilParkGame : MonoBehaviour
     // are used by NPC AI and by the economy/turning calculations.
     public void FindHuman(ParkHuman person, bool undetected)
     {
+        if (FirstNightActive) return;
+        OpenHunt(person, undetected);
+    }
+
+    internal void RecordLessonMovement(float distance, bool sneaking)
+    {
+        FirstNightStep next = MourneveilFirstNight.AfterMovement(state.firstNight, distance, sneaking);
+        if (next == state.firstNight) return;
+        state.firstNight = next;
+        CommitChange();
+    }
+
+    internal void ReachFirstStranger(ParkHuman person, float distance, float range, bool sneaking)
+    {
+        if (person == null || person.appearanceIndex != 0 || state.currentHuman != null ||
+            HuntersAlerted || !MourneveilFirstNight.CanReach(state.firstNight, distance, range, sneaking)) return;
+        state.firstNight = FirstNightStep.Listen;
+        OpenHunt(person, true);
+    }
+
+    internal void ExpandHuntMenu()
+    {
+        if (FirstNightActive || state.currentHuman == null || !state.simpleHuntMenu) return;
+        state.simpleHuntMenu = false;
+        CommitChange();
+    }
+
+    internal void ListenToStranger()
+    {
+        if (state.firstNight != FirstNightStep.Listen || state.currentHuman == null) return;
+        state.firstNight = FirstNightStep.Choose;
+        CommitChange();
+    }
+
+    private void OpenHunt(ParkHuman person, bool undetected)
+    {
         if (state.currentHuman != null || HuntersAlerted || person == null) return;
         state.currentHuman = person;
         state.currentEncounterAmbush = undetected;
         state.currentEncounterMesmerized = false;
-        state.lastMessage = undetected
+        state.lastMessage = FirstNightActive ? "You hear a heartbeat in the dark." : undetected
             ? "You approach unseen. A perfect opening: quiet feeding and turning are easier."
             : "You catch the stranger. They know something is wrong. Choose what Lucien will do.";
         CommitChange();
@@ -325,7 +364,7 @@ public class MourneveilParkGame : MonoBehaviour
     // Mesmerism is tracked separately so the UI does not call it a stealth ambush.
     public void BeginConfrontedHunt(ParkHuman person, string method, bool mesmerized)
     {
-        if (person == null || state.currentHuman != null || HuntersAlerted) return;
+        if (FirstNightActive || person == null || state.currentHuman != null || HuntersAlerted) return;
         state.currentHuman = person;
         state.currentEncounterAmbush = false;
         state.currentEncounterMesmerized = mesmerized;
@@ -395,7 +434,8 @@ public class MourneveilParkGame : MonoBehaviour
         ParkHuman target = state.currentHuman;
         bool ambush = state.currentEncounterAmbush;
         bool quiet = ambush || state.currentEncounterMesmerized;
-        int gained = target.bloodYield + (ambush ? Mathf.CeilToInt(target.bloodYield * 0.25f) : 0);
+        int gained = MourneveilFirstNight.SmallYield(target, ambush);
+        if (FirstNightActive) state.firstNight = FirstNightStep.Fed;
         state.blood += gained;
         state.humanity = Mathf.Max(0f, state.humanity - 1f);
         RaiseSuspicion((5f + target.fear / 25f) * (quiet ? 0.5f : 1f));
@@ -406,7 +446,7 @@ public class MourneveilParkGame : MonoBehaviour
 
     public void FeedAndEraseMemory()
     {
-        if (!CanAct()) return;
+        if (FirstNightActive || !CanAct()) return;
         ParkHuman target = state.currentHuman;
         bool ambush = state.currentEncounterAmbush;
         bool quiet = ambush || state.currentEncounterMesmerized;
@@ -420,7 +460,7 @@ public class MourneveilParkGame : MonoBehaviour
 
     public void DrainHuman()
     {
-        if (!CanAct()) return;
+        if (FirstNightActive || !CanAct()) return;
         ParkHuman target = state.currentHuman;
         int gained = target.bloodYield * 3;
         state.blood += gained;
@@ -431,7 +471,7 @@ public class MourneveilParkGame : MonoBehaviour
 
     public void AttemptTurning()
     {
-        if (!CanAct() || state.soulIntegrity < TurnSoulCost) return;
+        if (FirstNightActive || !CanAct() || state.soulIntegrity < TurnSoulCost) return;
         ParkHuman target = state.currentHuman;
         float chance = TurningChance;
         state.soulIntegrity = Mathf.Max(0f, state.soulIntegrity - TurnSoulCost);
@@ -470,6 +510,7 @@ public class MourneveilParkGame : MonoBehaviour
     public void LetGo()
     {
         if (!CanAct()) return;
+        if (FirstNightActive) state.firstNight = FirstNightStep.Spared;
         MourneveilSanctuary.Letter letter = MourneveilSanctuary.RecordMercy(state);
         if (letter == null)
         {
@@ -555,13 +596,17 @@ public class MourneveilParkGame : MonoBehaviour
 
     public void CompleteFirstHuntTutorial()
     {
+        if (FirstNightActive && !MourneveilFirstNight.FinishedChoice(state.firstNight)) return;
+        if (FirstNightActive) state.simpleHuntMenu = true;
+        state.firstNight = FirstNightStep.Free;
         state.firstHuntTutorialCompleted = true;
-        SaveProgress(); // Do not overwrite the hunt outcome message.
+        CommitChange();
     }
 
     [ContextMenu("DEV: Replay First Hunt tutorial")]
     private void ReplayFirstHuntTutorial()
     {
+        if (FirstNightActive) return;
         state.firstHuntTutorialCompleted = false;
         SaveProgress();
         // Re-open the Park scene to start the tutorial from the beginning.
@@ -577,6 +622,13 @@ public class MourneveilParkGame : MonoBehaviour
     [ContextMenu("DEV: Reset Park prototype save")]
     private void ResetParkForTesting()
     {
+#if UNITY_EDITOR
+        if (MourneveilFirstNight.Preview)
+        {
+            Debug.Log("[First Night] Stop Play and select Tools > Mourneveil > First Night > New preview.");
+            return;
+        }
+#endif
         state = new ParkProgress();
         layLowCooldownRemaining = 0f;
         needsLegacySaveBackup = false;
@@ -628,7 +680,8 @@ public class MourneveilParkGame : MonoBehaviour
 
     private bool CanAct()
     {
-        return state.currentHuman != null && !HuntersAlerted;
+        return state.currentHuman != null && !HuntersAlerted &&
+            (!FirstNightActive || state.firstNight == FirstNightStep.Choose);
     }
 
     private void RaiseSuspicion(float value)
@@ -667,10 +720,19 @@ public class MourneveilParkGame : MonoBehaviour
     {
         try
         {
-            FirstParkVisit = !File.Exists(SavePath);
+            string previewJson = null;
+#if UNITY_EDITOR
+            if (MourneveilFirstNight.Preview)
+            {
+                previewJson = MourneveilFirstNight.PreviewJson;
+                Debug.Log("[First Night] Preview ON. Park saves are temporary.");
+            }
+#endif
+            FirstParkVisit = previewJson != null ? previewJson.Length == 0 : !File.Exists(SavePath);
+            if (FirstParkVisit) state.firstNight = FirstNightStep.Walk;
             if (!FirstParkVisit)
             {
-                string savedJson = File.ReadAllText(SavePath);
+                string savedJson = previewJson ?? File.ReadAllText(SavePath);
                 ParkProgress loaded = JsonUtility.FromJson<ParkProgress>(savedJson);
                 if (loaded != null && loaded.version == 1)
                 {
@@ -680,6 +742,7 @@ public class MourneveilParkGame : MonoBehaviour
             }
             if (state.followers == null) state.followers = new List<ParkFollower>();
             MigrateFollowers();
+            MourneveilFirstNight.Restore(state);
             if (state.currentHuman == null)
             {
                 state.currentEncounterAmbush = false;
@@ -762,6 +825,14 @@ public class MourneveilParkGame : MonoBehaviour
     {
         try
         {
+#if UNITY_EDITOR
+            if (MourneveilFirstNight.Preview)
+            {
+                state.lastSavedUtcTicks = DateTime.UtcNow.Ticks;
+                MourneveilFirstNight.PreviewJson = JsonUtility.ToJson(state);
+                return;
+            }
+#endif
             // Make a one-time copy of pre-v0.5 progress before writing upgraded JSON.
             if (needsLegacySaveBackup && File.Exists(SavePath))
             {

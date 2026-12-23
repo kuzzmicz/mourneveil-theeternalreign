@@ -122,7 +122,12 @@ public class MourneveilParkUI : MonoBehaviour
         get { return hunterEncounterOverlay != null && hunterEncounterOverlay.gameObject.activeSelf; }
     }
 
-    [Header("v1.9.1 - Lessons of the Night")]
+    private TMP_Text parkControls, firstNightStatus;
+    private CanvasScaler lessonCanvas;
+    private Button moreActions;
+    private const string AllControls = "WASD MOVE  |  SHIFT RUN  |  CTRL SNEAK  |  E HUNT";
+    [Header("Lessons of the Night")]
+    [Tooltip("Optional tips for older saves. The guided first visit is always available on new saves.")]
     [SerializeField] private bool enableFirstHuntTutorial = true;
     private MourneveilParkTutorial tutorial;
     private bool built;
@@ -146,6 +151,8 @@ public class MourneveilParkUI : MonoBehaviour
         scaler.referenceResolution = new Vector2(1920, 1080);
         scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
         scaler.matchWidthOrHeight = 0.5f;
+        // The entire lesson, including its confirmation buttons, must fit on ultrawide displays.
+        if (game.FirstNightActive) lessonCanvas = scaler;
         if (canvas.GetComponent<GraphicRaycaster>() == null)
             canvas.gameObject.AddComponent<GraphicRaycaster>();
         if (EventSystem.current == null)
@@ -203,12 +210,14 @@ public class MourneveilParkUI : MonoBehaviour
         TMP_Text worldCaption = AddText("World Caption", world,
             "MOURNEVEIL PARK   /   AFTER MIDNIGHT", 20, ivory, TextAlignmentOptions.Left);
         Place(worldCaption.rectTransform, 18, 15, 470, 30);
-        TMP_Text controls = AddText("Controls", world,
-            "WASD MOVE  |  SHIFT RUN  |  CTRL SNEAK  |  E HUNT", 17, ivory,
+        parkControls = AddText("Controls", world, AllControls, 17, ivory,
             TextAlignmentOptions.Right);
-        Place(controls.rectTransform, 500, 18, 640, 33);
+        Place(parkControls.rectTransform, 500, 18, 640, 33);
 
         player = CreatePlayer(world);
+        if (game.FirstNightActive && (game.State.currentHuman != null ||
+            MourneveilFirstNight.FinishedChoice(game.State.firstNight)))
+            ((RectTransform)player.transform).anchoredPosition = new Vector2(-270f, 65f);
         Sprite[] sprites = { studentSprite, guardSprite, wandererSprite };
         float[] positionsX = { -355f, -20f, 328f };
         float[] speeds = { 0.64f, 0.48f, 0.54f };
@@ -221,6 +230,8 @@ public class MourneveilParkUI : MonoBehaviour
             walkers[i] = CreateWalker(world, sprites[i], index, candidate,
                 positionsX[i], 95f + i * 10f, speeds[i], () => MarkWalker(index), player);
         }
+        if (MourneveilFirstNight.FinishedChoice(game.State.firstNight))
+            walkers[0].BeginRespawn(); // A resumed farewell must not place the departed person beside Lucien.
         player.transform.SetAsLastSibling();
         nearbyHintText = AddText("Park Action Prompt", world,
             "Approach a passerby. Press E when close enough.",
@@ -248,6 +259,7 @@ public class MourneveilParkUI : MonoBehaviour
         drainButton = MakeButton(actions, "DRAIN COMPLETELY", 781, 116, bw, 55, game.DrainHuman);
         turnButton = MakeButton(actions, "ATTEMPT TURNING", 23, 184, bw, 55, game.AttemptTurning);
         leaveButton = MakeButton(actions, "LET THEM GO", 402, 184, bw, 55, game.LetGo);
+        moreActions = MakeButton(actions, "MORE ACTIONS", 781, 184, bw, 55, game.ExpandHuntMenu);
         releaseCaption = leaveButton.GetComponentInChildren<TextMeshProUGUI>(true);
         releaseCaption.fontSize = 18f;
         encounterHintText = AddText("Decision Hint", actions,
@@ -308,7 +320,7 @@ public class MourneveilParkUI : MonoBehaviour
 
         // IMPORTANT: do not create the obsolete full-screen Dynasty Management Overlay.
         // Servant roles, XP, missions and talents are managed exclusively in Castle Hub.
-        if (enableFirstHuntTutorial) BuildFirstHuntTutorial(root);
+        if (game.FirstNightActive || enableFirstHuntTutorial) BuildFirstHuntTutorial(root);
         BuildConfrontationOverlay(root);
         BuildOutcomePopup(root);
         BuildHunterEncounterOverlay(root); // Separate modal, above normal park controls.
@@ -328,6 +340,18 @@ public class MourneveilParkUI : MonoBehaviour
         tutorial = view.gameObject.AddComponent<MourneveilParkTutorial>();
         Button skip = MakeButton(view, "SKIP TUTORIAL", 1500, 51, 285, 52, tutorial.Complete);
         tutorial.Initialize(gameRef, view, heading, body, portrait, skip);
+        if (gameRef.FirstNightActive)
+        {
+            firstNightStatus = AddText("First night cue", root, "", 26, ivory, TextAlignmentOptions.Left);
+            Place(firstNightStatus.rectTransform, 55, 75, 1790, 60);
+            Place(body.rectTransform, 150, 49, 1115, 96);
+            Place(heading.rectTransform, 150, 10, 1115, 35);
+            Button listen = MakeButton(view, "LISTEN", 1385, 46, 320, 58, gameRef.ListenToStranger);
+            Button spare = MakeButton(view, "LET THEM GO", 1300, 13, 480, 55, gameRef.LetGo);
+            Button drink = MakeButton(view, "TAKE A LITTLE BLOOD", 1300, 82, 480, 55, gameRef.TakeSmallAmount);
+            Button finish = MakeButton(view, "I'M READY", 1385, 46, 320, 58, tutorial.Complete);
+            tutorial.BindFirstNight(firstNightStatus, listen, spare, drink, finish);
+        }
     }
 
     public void Refresh(MourneveilParkGame game)
@@ -341,9 +365,26 @@ public class MourneveilParkUI : MonoBehaviour
 
         ParkHuman person = state.currentHuman;
         bool engaged = person != null;
+        bool guided = game.FirstNightActive;
+        bool parting = MourneveilFirstNight.FinishedChoice(state.firstNight);
+        if (lessonCanvas != null)
+        {
+            lessonCanvas.matchWidthOrHeight = guided ? (Screen.width * 9 > Screen.height * 16 ? 1f : 0f) : 0.5f;
+            if (!guided) lessonCanvas = null;
+        }
+        bloodText.transform.parent.gameObject.SetActive(!guided);
+        humanityText.transform.parent.gameObject.SetActive(!guided);
+        soulText.transform.parent.gameObject.SetActive(!guided);
+        suspicionText.transform.parent.gameObject.SetActive(!guided);
+        parkControls.gameObject.SetActive(!guided);
+        nearbyHintText.gameObject.SetActive(!guided);
+        dynastyToggleButton.gameObject.SetActive(!guided);
+        dynastyDrawerRect.gameObject.SetActive(!guided);
+        huntPanelRect.gameObject.SetActive(!guided);
+        if (firstNightStatus != null) firstNightStatus.gameObject.SetActive(guided);
         // An encounter takes precedence over the optional Dynasty drawer.
-        huntPanelRequested = engaged;
-        if ((engaged || IsOutcomeVisible || IsConfrontationVisible || IsHunterEncounterVisible) && dynastyDrawerRequested)
+        huntPanelRequested = engaged && !guided;
+        if ((guided || engaged || IsOutcomeVisible || IsConfrontationVisible || IsHunterEncounterVisible) && dynastyDrawerRequested)
         {
             dynastyDrawerPinned = false;
             dynastyDrawerRequested = false;
@@ -382,7 +423,7 @@ public class MourneveilParkUI : MonoBehaviour
             // CompleteEncounter() updates lastMessage and calls Refresh() immediately.
             // Capture the outcome *before* an NPC detection can overwrite lastMessage.
             pinnedOutcomeMessage = state.lastMessage;
-            if (showHuntOutcomePopup)
+            if (showHuntOutcomePopup && !guided)
                 ShowOutcomePopup(pinnedOutcomeMessage);
             if (lastEngagedWalker >= 0 && lastEngagedWalker < walkers.Length && walkers[lastEngagedWalker] != null)
             {
@@ -396,18 +437,20 @@ public class MourneveilParkUI : MonoBehaviour
         bool rosterOpen = rosterOverlay != null && rosterOverlay.gameObject.activeSelf;
         bool outcomeOpen = IsOutcomeVisible;
         bool confrontationOpen = IsConfrontationVisible || IsHunterEncounterVisible;
-        player.SetEncounterActive(engaged || rosterOpen || outcomeOpen || confrontationOpen);
+        player.SetEncounterActive(engaged || parting || rosterOpen || outcomeOpen || confrontationOpen);
         for (int i = 0; i < walkers.Length; i++)
         {
             if (walkers[i] != null)
             {
+                // Keep all three roots for the animation bootstrap. Only one person waits here.
+                walkers[i].gameObject.SetActive(!guided || (i == 0 && !parting));
                 walkers[i].SetState(engaged && person.appearanceIndex == i,
-                    engaged || rosterOpen || outcomeOpen || confrontationOpen ||
+                    guided || engaged || rosterOpen || outcomeOpen || confrontationOpen ||
                     (game.HuntersAlerted && !walkers[i].IsFleeing));
                 walkers[i].SetMarked(!engaged && markedWalker == i);
             }
         }
-        UpdateNearbyHint(game, engaged);
+        if (!guided) UpdateNearbyHint(game, engaged);
         if (engaged)
         {
             MourneveilSanctuary.Letter pledge = MourneveilSanctuary.PossiblePledge(state);
@@ -473,6 +516,20 @@ public class MourneveilParkUI : MonoBehaviour
               (state.currentEncounterAmbush ? "  UNDETECTED BONUS!"
                   : state.currentEncounterMesmerized ? "  MESMERIZED: QUIETER FEEDING!" : "")
             : "Approach quietly for a stealth reward. Intelligent NPCs detect you sooner.";
+        bool simple = state.simpleHuntMenu;
+        moreActions.gameObject.SetActive(simple);
+        eraseButton.gameObject.SetActive(!simple);
+        drainButton.gameObject.SetActive(!simple);
+        turnButton.gameObject.SetActive(!simple);
+        // Keep More Actions away from all newly revealed buttons.
+        ((RectTransform)smallButton.transform).anchoredPosition = new Vector2(23f, simple ? -184f : -116f);
+        if (simple && engaged)
+        {
+            encounterStatsText.text = state.currentEncounterAmbush ? "You reached them unseen."
+                : state.currentEncounterMesmerized ? "Their eyes have gone still." : "They know you're here.";
+            encounterHintText.text = "Take +" + MourneveilFirstNight.SmallYield(person, state.currentEncounterAmbush) +
+                " Blood at the cost of 1 Humanity and some Suspicion. More Actions reveals the full menu.";
+        }
         // Hunt outcomes are displayed by the separate Hunt Result popup.
         if (rosterOpen) RefreshRoster(game);
     }
@@ -1094,6 +1151,12 @@ public class MourneveilParkUI : MonoBehaviour
         if (!built || gameRef == null || player == null) return;
         UpdateDynastyHoverClose();
         AnimateReflowPanels();
+        if (gameRef.FirstNightActive)
+        {
+            if (tutorial != null && !IsOutcomeVisible && !IsConfrontationVisible && !IsHunterEncounterVisible)
+                tutorial.Guide(player, walkers[0], interactionRange);
+            return; // Normal input, awareness and confrontation resume after the farewell.
+        }
         if (tutorial != null)
         {
             int nearby = FindNearestAvailableWalker(out float tutorialDistance);
@@ -1302,7 +1365,7 @@ public class MourneveilParkUI : MonoBehaviour
 
     private bool CanShowDynastyStatus()
     {
-        return built && gameRef != null && gameRef.State.currentHuman == null &&
+        return built && gameRef != null && !gameRef.FirstNightActive && gameRef.State.currentHuman == null &&
             !IsOutcomeVisible && !IsConfrontationVisible && !IsHunterEncounterVisible;
     }
 
