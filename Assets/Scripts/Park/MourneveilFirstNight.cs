@@ -96,6 +96,25 @@ public static class MourneveilFirstNight
     [UnityEditor.MenuItem(Menu + "Preview first route", true)]
     private static bool CanPreviewRoute() { return CanChangeMode(); }
 
+    [UnityEditor.MenuItem(Menu + "Preview Rowen")]
+    private static void PreviewRowen()
+    {
+        if (!CanChangeMode()) return;
+        var sample = new ParkProgress {
+            firstHuntTutorialCompleted = true, firstHuntSpared = true, guidedHall = true,
+            hallCandle = true, hallNotes = 3, hallCacheOpened = true, simpleHuntMenu = true,
+            encountersResolved = 1, rowenPledgeMask = 1, blood = 30f, supplyNetworkLevel = 1,
+            thresholdStep = ThresholdStep.Done, thresholdChoice = ThresholdChoice.Listen
+        };
+        sample.lastMessage = ThresholdRules.Memory(sample);
+        PreviewJson = UnityEngine.JsonUtility.ToJson(sample);
+        UnityEditor.SessionState.SetBool(Flag, true);
+        UnityEngine.Debug.Log("[Two Candles] Preview ON. Play Park and choose TALK TO ROWEN in the hall.");
+    }
+
+    [UnityEditor.MenuItem(Menu + "Preview Rowen", true)]
+    private static bool CanPreviewRowen() { return CanChangeMode(); }
+
     [UnityEditor.MenuItem(Menu + "Use regular save")]
     private static void EndPreview()
     {

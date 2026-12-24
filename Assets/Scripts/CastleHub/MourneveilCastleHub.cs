@@ -75,6 +75,9 @@ public sealed class MourneveilCastleHub : MonoBehaviour
     private Button parkShortcut, revisit, gather, enterPark, overviewAction;
     private MourneveilHallReturn story;
     private MourneveilThreshold threshold;
+    private MourneveilRowen rowen;
+    private Button rowenButton;
+    private TMP_Text rowenCaption;
     private Button hearKnock;
     private TMP_Text chronicleFoot;
     private const string SaveHint = "Autosave is on. Saving also keeps the last memory above.";
@@ -117,6 +120,11 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         if (castleScale != null) castleScale.matchWidthOrHeight = Screen.width * 9 > Screen.height * 16 ? 1f : 0f;
         if (StoryOpen)
         {
+            if (rowen.gameObject.activeSelf)
+            {
+                if (EscapeJustPressed()) rowen.Leave();
+                return;
+            }
             if (!threshold.gameObject.activeSelf && !parkGame.State.guidedHall &&
                 (CastleKeyJustPressed() || EscapeJustPressed())) EndStory();
             return;
@@ -230,7 +238,12 @@ public sealed class MourneveilCastleHub : MonoBehaviour
     {
         if (!initialized) return;
         if (StoryOpen) return;
-        if (save && inCastle) parkGame.SaveCheckpoint();
+        // Only a real departure counts. Startup, autosaves and reopening the panel do not.
+        if (save && inCastle)
+        {
+            RowenBond.Depart(parkGame.State);
+            parkGame.SaveCheckpoint();
+        }
         inCastle = false;
         CloseDrawer();
         root.gameObject.SetActive(false);
@@ -374,6 +387,13 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         Stretch(porch);
         threshold = porch.gameObject.AddComponent<MourneveilThreshold>();
         threshold.Initialize(parkGame, EndThreshold);
+        rowenButton = ButtonAt(root, "Speak with Rowen", "TALK TO ROWEN", 51, 101, 376, 54, StartRowen, Burgundy);
+        rowenCaption = rowenButton.GetComponentInChildren<TMP_Text>(true);
+        rowenButton.gameObject.SetActive(false);
+        RectTransform alcove = Rect("Two Candles", root);
+        Stretch(alcove);
+        rowen = alcove.gameObject.AddComponent<MourneveilRowen>();
+        rowen.Initialize(parkGame, EndRowen);
 
         if (EventSystem.current == null)
         {
@@ -411,6 +431,22 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         if (read) { pinned = true; OpenTab(Tab.Letters); }
     }
 
+    private void StartRowen()
+    {
+        if (!inCastle || StoryOpen || !RowenBond.Available(parkGame.State)) return;
+        MourneveilForgottenLibrary library = GetComponent<MourneveilForgottenLibrary>();
+        if (library != null && library.IsOpen) return;
+        PrepareStory();
+        rowen.Show();
+    }
+
+    private void EndRowen()
+    {
+        if (!StoryOpen || !rowen.gameObject.activeSelf) return;
+        rowen.gameObject.SetActive(false);
+        RestoreHall();
+    }
+
     private void PrepareStory()
     {
         parkGame.HallStoryVisible = true;
@@ -442,12 +478,14 @@ public sealed class MourneveilCastleHub : MonoBehaviour
     private void LateUpdate()
     {
         if (!StoryOpen || threshold == null || story == null) return;
-        Transform front = threshold.gameObject.activeSelf ? threshold.transform : story.transform;
+        Transform front = rowen != null && rowen.gameObject.activeSelf ? rowen.transform :
+            threshold.gameObject.activeSelf ? threshold.transform : story.transform;
         if (front.GetSiblingIndex() != root.childCount - 1) front.SetAsLastSibling();
     }
 
     private void SetHallControls(bool visible)
     {
+        rowenButton.gameObject.SetActive(visible && RowenBond.Available(parkGame.State));
         gather.gameObject.SetActive(visible);
         enterPark.gameObject.SetActive(visible);
         infoNote.gameObject.SetActive(visible);
@@ -486,6 +524,8 @@ public sealed class MourneveilCastleHub : MonoBehaviour
                 tabRect.anchoredPosition = new Vector2(18f,-264f-60f*slot++);
             }
         }
+        rowenButton.gameObject.SetActive(RowenBond.Available(s));
+        rowenCaption.text = RowenBond.ButtonText(s);
         revisit.gameObject.SetActive(!s.guidedHall && !s.hallCacheOpened);
         hearKnock.gameObject.SetActive(ThresholdRules.Eligible(s));
         chronicleFoot.text = s.thresholdStep == ThresholdStep.Done ? ThresholdRules.Memory(s) : SaveHint;
