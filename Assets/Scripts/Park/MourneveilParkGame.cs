@@ -60,6 +60,11 @@ public class ParkProgress
     public int hallNotes;
     public ThresholdStep thresholdStep;
     public ThresholdChoice thresholdChoice;
+    // v1.9.9: zero means that the private conversation has not started.
+    public RowenBeat rowenBeat;
+    public RowenApproach rowenApproach;
+    public RowenSignal rowenSignal;
+    public RowenEnding rowenEnding;
     public bool simpleHuntMenu; // Old profiles keep their expanded menu.
     public int rowenPledgeMask; // A contribution is tied to one named invitation, never to Blood/sec.
     public ParkHuman currentHuman;
