@@ -452,6 +452,7 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         if (!CanUseDesk()) return;
         switch (id)
         {
+            case DeskAction.Reader:
             case DeskAction.Bow:
             case DeskAction.Notes: CloseDrawer(); break;
             case DeskAction.Book: ClickTab(Tab.Chronicle); break;
