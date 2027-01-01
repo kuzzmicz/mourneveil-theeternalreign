@@ -1,4 +1,6 @@
 using System;
+using UnityEngine.EventSystems;
+using Topic = MourneveilLittleThings.Topic;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
@@ -31,7 +33,7 @@ internal static class AshenDeskRules
 
 internal sealed class MourneveilAshenDesk
 {
-    internal enum ActionId { Book, Ledger, Portrait, Map, Letter, Candles, Flask, Crate, Door, Bow, Notes }
+    internal enum ActionId { Book, Ledger, Portrait, Map, Letter, Candles, Flask, Crate, Door, Bow, Notes, Reader }
     private sealed class Spot
     {
         internal Button hit;
@@ -47,7 +49,12 @@ internal sealed class MourneveilAshenDesk
     private readonly Action<ActionId> select;
     private readonly RawImage candle2, glow, glow2, flame, flame2, letter, portrait, map, crate, bow, notes, banner;
     private readonly Image night;
-    private readonly TMP_Text message, legend;
+    private readonly TMP_Text message, speaker, legend;
+    private readonly MourneveilLittleThings moments = new MourneveilLittleThings();
+    private readonly MourneveilDeskReader reader;
+    private ParkProgress progress;
+    private bool readerPresent, extraCandle;
+    private string shownText;
     private readonly CanvasGroup storyNote;
     private readonly Button names;
     private readonly RectTransform[] motes = new RectTransform[12];
@@ -55,7 +62,7 @@ internal sealed class MourneveilAshenDesk
     private readonly Color wheat = new Color(.98f,.84f,.62f);
     private Spot hovered;
     private bool pinned, allowed, complete = true;
-    private float showUntil, noteUntil, pulseUntil;
+    private float showUntil, pulseUntil;
     private bool namesLastFrame;
     private readonly RectTransform flask;
     internal bool Installed { get { return complete; } }
@@ -82,6 +89,7 @@ internal sealed class MourneveilAshenDesk
         bow = Art("Bow",121,46,47,130);
         map = Art("Map",283,52,88,86);
         notes = Art("Notes",309,118,60,43);
+        reader = new MourneveilDeskReader(surface);
         portrait = Art("Portrait",59,146,49,62);
         Art("Quill",145,150,41,63);
         Art("Ledger",100,190,90,48);
@@ -95,7 +103,9 @@ internal sealed class MourneveilAshenDesk
         glow2 = Art("Glow",188,114,121,121);
         flame = Art("Flame",214,138,15,21);
         flame2 = Art("Flame",241,160,15,21);
+        reader.BuildSmoke(surface);
         // Hit areas are non-overlapping. Label positions are independent of their hit boxes.
+        Add(ActionId.Reader, "Rowen",200,85,72,45,236,73);
         Add(ActionId.Book, "Chronicle",39,77,82,69,75,68);
         Add(ActionId.Portrait, "Servants",56,146,49,58,79,158);
         Add(ActionId.Letter, "Letters",16,204,79,39,50,239);
@@ -108,6 +118,17 @@ internal sealed class MourneveilAshenDesk
         Add(ActionId.Bow, "Silas' bow",121,56,44,119,150,88);
         Add(ActionId.Notes, "Iva's notes",307,118,64,44,338,148);
 
+        // Left click is still Two Candles. A separate right click is optional after the ending.
+        var candleEvents = spots[ActionId.Candles].hit.gameObject.AddComponent<EventTrigger>();
+        var right = new EventTrigger.Entry { eventID=EventTriggerType.PointerClick };
+        right.callback.AddListener(data => {
+            var mouse = data as PointerEventData;
+            if (mouse != null && mouse.button == PointerEventData.InputButton.Right &&
+                readerPresent && spots[ActionId.Candles].enabled)
+                PlayMoment(Topic.Candle,ActionId.Reader);
+        });
+        candleEvents.triggers.Add(right);
+
         FullImage(RectAt(surface,"Top wash",0,0,1920,80),"Shade",new Color(.045f,.035f,.07f,.88f));
         ButtonAt(surface,"One evening","ASHEN HALL     /     OVERVIEW",32,12,395,56,overview,ink);
         FullImage(RectAt(surface,"Table edge",0,990,1920,90),"Shade",ink);
@@ -115,12 +136,14 @@ internal sealed class MourneveilAshenDesk
         names = ButtonAt(surface,"Names","SHOW NAMES   [TAB]",247,1007,247,52,()=> { pinned=!pinned; showUntil=0; },ink);
         legend = names.GetComponentInChildren<TMP_Text>(true);
         Label(surface,"Park hint","H    Return to the park",19,wheat,TextAlignmentOptions.Left,538,1005,410,56);
-        RectTransform note = RectAt(surface,"Found in the hall",468,342,966,96);
+        RectTransform note = RectAt(surface,"Around the table",604,84,710,91);
         storyNote = note.gameObject.AddComponent<CanvasGroup>();
         storyNote.interactable = storyNote.blocksRaycasts = false;
         storyNote.alpha = 0;
         FullImage(note,"Ink",ink);
-        message = PageText(note,"Observation","",22,wheat,TextAlignmentOptions.Center,15,6,936,84);
+        FullImage(RectAt(note,"Brass hairline",0,89,710,2),"Brass",new Color(.65f,.4f,.24f));
+        speaker = Label(note,"Speaker","",16,wheat,TextAlignmentOptions.Center,6,1,698,25);
+        message = PageText(note,"Words","",21,new Color(1f,.92f,.81f),TextAlignmentOptions.Center,9,25,692,60);
         SetVisible(false);
     }
 
@@ -148,7 +171,7 @@ internal sealed class MourneveilAshenDesk
         var relay = spot.hit.gameObject.AddComponent<MourneveilCastleHoverZone>();
         relay.enter = () => { if (spot.enabled) hovered=spot; };
         relay.exit = () => { if (hovered==spot) hovered=null; };
-        int width = id==ActionId.Candles ? 310 : 223;
+        int width = id==ActionId.Candles ? 370 : 223;
         spot.tag = RectAt(surface,"Name "+id,tagX*4-width/2,tagY*4-20,width,40);
         FullImage(spot.tag,"Shade",ink);
         spot.edge = FullImage(RectAt(spot.tag,"Thread",0,38,width,2),"Edge",wheat);
@@ -159,17 +182,51 @@ internal sealed class MourneveilAshenDesk
     private void Activate(ActionId id)
     {
         if (!allowed || !Visible || !spots[id].enabled) return;
-        if (id==ActionId.Bow || id==ActionId.Notes)
+        switch (id)
         {
-            message.text = id==ActionId.Bow ?
-                "Silas tied a strip of red cloth to the bowstring.\\nIn the margin of the ledger, Rowen has written, 'Ask him about the chair.'" :
-                "Iva has crossed out the watchman's name. Beside it, in tiny letters,\\n'Thursdays. Bad knee. Takes the long way home.'";
-            select(id);
-            noteUntil = Time.unscaledTime+5f;
-            return;
+            case ActionId.Reader:
+                PlayMoment(Topic.Rowen,id);
+                return;
+            case ActionId.Bow:
+                PlayMoment(MourneveilLittleThings.Home(progress,MourneveilSanctuary.Silas)
+                    ? Topic.Chair : Topic.EmptyBow,id);
+                return;
+            case ActionId.Notes:
+                PlayMoment(MourneveilLittleThings.Home(progress,MourneveilSanctuary.Iva)
+                    ? Topic.Watch : Topic.EmptyMap,id);
+                return;
         }
-        noteUntil=0;
+        EndMoment();
         select(id);
+    }
+
+    private void PlayMoment(Topic topic, ActionId source)
+    {
+        if (!allowed || !Visible || progress==null || !spots[source].enabled) return;
+        if (!moments.Tap(topic,progress,Time.unscaledTime)) return;
+        select(source); // Close a pinned drawer without invoking a story or awarding resources.
+        DrawMoment(Time.unscaledTime);
+    }
+
+    private void EndMoment()
+    {
+        moments.Clear();
+        storyNote.alpha=0;
+        shownText=null;
+        DrawMoment(Time.unscaledTime);
+    }
+
+    private void DrawMoment(float t)
+    {
+        bool dark=extraCandle && moments.Dark;
+        bool lit=extraCandle && !dark;
+        if (flame2.gameObject.activeSelf!=lit) flame2.gameObject.SetActive(lit);
+        if (glow2.gameObject.activeSelf!=lit) glow2.gameObject.SetActive(lit);
+        reader.Draw(readerPresent,moments.Frame(t),dark,t);
+        if (!moments.Talking || moments.Caption.words==shownText) return;
+        shownText=moments.Caption.words;
+        message.text=shownText;
+        speaker.text=moments.SpeakerLabel();
     }
 
     internal void Gathered() { pulseUntil = Time.unscaledTime + .22f; }
@@ -185,8 +242,8 @@ internal sealed class MourneveilAshenDesk
         hovered=null;
         allowed=false;
         showUntil=Time.unscaledTime+4f;
-        noteUntil=0;
-        storyNote.alpha=0;
+        moments.ResetVisit();
+        EndMoment();
         foreach (Spot s in spots.Values) s.tag.gameObject.SetActive(false);
     }
 
@@ -208,8 +265,12 @@ internal sealed class MourneveilAshenDesk
         bow.gameObject.SetActive(silas);
         notes.gameObject.SetActive(iva);
         candle2.gameObject.SetActive(extra);
-        flame2.gameObject.SetActive(extra);
-        glow2.gameObject.SetActive(extra);
+        progress=p;
+        extraCandle=extra;
+        readerPresent=reader.Ready && MourneveilLittleThings.AtDesk(p);
+        if (moments.Talking && !moments.CanPlay(moments.Current,p)) EndMoment();
+        Enable(ActionId.Reader,readerPresent);
+        DrawMoment(Time.unscaledTime);
         letter.gameObject.SetActive(mail);
         map.gameObject.SetActive(routes);
         crate.gameObject.SetActive(supplies);
@@ -220,7 +281,8 @@ internal sealed class MourneveilAshenDesk
         Enable(ActionId.Letter,mail);
         Enable(ActionId.Ledger,ledger);
         Enable(ActionId.Candles,RowenBond.Available(p));
-        spots[ActionId.Candles].label.text=RowenBond.ButtonText(p);
+        spots[ActionId.Candles].label.text=readerPresent && p.rowenBeat==RowenBeat.Remembered
+            ? "Memories   /   Right click to blow out" : RowenBond.ButtonText(p);
         Enable(ActionId.Flask,true);
         Enable(ActionId.Crate,supplies);
         Enable(ActionId.Door,true);
@@ -251,6 +313,9 @@ internal sealed class MourneveilAshenDesk
             float y=142f+(x-596f)*.35f+(i*103)%92+19*Mathf.Sin(t*.32f+2.42f*i);
             motes[i].anchoredPosition=new Vector2(x,-y);
         }
+        if ((!input || drawer) && moments.Talking) EndMoment();
+        moments.Advance(t);
+        DrawMoment(t);
         Flicker(glow,flame,t);
         if (flame2.gameObject.activeSelf) Flicker(glow2,flame2,t+4.1f);
         flask.anchoredPosition=new Vector2(1128,-688+Mathf.Max(0,pulseUntil-t)*63);
@@ -260,7 +325,7 @@ internal sealed class MourneveilAshenDesk
         bool reveal=input && (pinned || tab || (!drawer && t<showUntil));
         string caption=pinned?"HIDE NAMES   [TAB]":"SHOW NAMES   [TAB]";
         if (legend.text!=caption) legend.text=caption;
-        storyNote.alpha=Mathf.MoveTowards(storyNote.alpha,input && !drawer && t<noteUntil ? 1f:0f,
+        storyNote.alpha=Mathf.MoveTowards(storyNote.alpha,input && !drawer && moments.Talking ? 1f:0f,
             Time.unscaledDeltaTime*7);
         foreach (var pair in spots)
         {
