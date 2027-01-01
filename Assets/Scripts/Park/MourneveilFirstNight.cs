@@ -115,6 +115,60 @@ public static class MourneveilFirstNight
     [UnityEditor.MenuItem(Menu + "Preview Rowen", true)]
     private static bool CanPreviewRowen() { return CanChangeMode(); }
 
+    [UnityEditor.MenuItem(Menu + "Preview desk - first candle")]
+    private static void BareDesk() { PreviewDesk(false); }
+    [UnityEditor.MenuItem(Menu + "Preview desk - full house")]
+    private static void FullDesk() { PreviewDesk(true); }
+    [UnityEditor.MenuItem(Menu + "Preview desk - first candle", true)]
+    private static bool CanBareDesk() { return CanChangeMode(); }
+    [UnityEditor.MenuItem(Menu + "Preview desk - full house", true)]
+    private static bool CanFullDesk() { return CanChangeMode(); }
+
+    private static ParkProgress DeskSample(bool full)
+    {
+        var p = new ParkProgress { firstHuntTutorialCompleted=true, firstHuntSpared=true,
+            guidedHall=true, hallCandle=true, hallNotes=3, hallCacheOpened=true, simpleHuntMenu=true,
+            encountersResolved=1, blood=18, lastMessage="Rowen left a flask on the desk." };
+        if (full)
+        {
+            p.supplyNetworkLevel=3;
+            p.blood=400;
+            p.thresholdStep=ThresholdStep.Done;
+            p.thresholdChoice=ThresholdChoice.Open;
+            Require(MourneveilSanctuary.TryWelcome(p,MourneveilSanctuary.Silas));
+            Require(MourneveilSanctuary.TryWelcome(p,MourneveilSanctuary.Iva));
+            p.rowenBeat=RowenBeat.Remembered;
+            p.rowenApproach=RowenApproach.Stay;
+            p.rowenSignal=RowenSignal.Pair;
+            p.rowenEnding=RowenEnding.Wait;
+            p.lastMessage="Iva found a place for her notes. Silas has taken the chair.";
+        }
+        return p;
+    }
+
+    private static void PreviewDesk(bool full)
+    {
+        if (!CanChangeMode()) return;
+        PreviewJson = UnityEngine.JsonUtility.ToJson(DeskSample(full));
+        UnityEditor.SessionState.SetBool(Flag,true);
+        UnityEngine.Debug.Log("[Ashen Hall] Temporary desk preview ready. Play Park.");
+    }
+
+    [UnityEditor.MenuItem(Menu + "Check desk rules")]
+    private static void CheckDesk()
+    {
+        ParkProgress p=DeskSample(false);
+        Require(!AshenDeskRules.SecondCandle(p) && !AshenDeskRules.Banner(p));
+        p.followers.Add(new ParkFollower { title="Silas" });
+        Require(!AshenDeskRules.HasBow(p) && !AshenDeskRules.HasNotes(p));
+        p=UnityEngine.JsonUtility.FromJson<ParkProgress>(UnityEngine.JsonUtility.ToJson(DeskSample(true)));
+        Require(AshenDeskRules.HasBow(p) && AshenDeskRules.HasNotes(p) && AshenDeskRules.Banner(p));
+        Require(AshenDeskRules.SecondCandle(p) && RowenBond.Available(p));
+        p.supplyNetworkLevel=2;
+        Require(!AshenDeskRules.Banner(p));
+        UnityEngine.Debug.Log("[Mourneveil] Ashen desk checks passed.");
+    }
+
     [UnityEditor.MenuItem(Menu + "Use regular save")]
     private static void EndPreview()
     {

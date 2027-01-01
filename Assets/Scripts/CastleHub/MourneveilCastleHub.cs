@@ -1,4 +1,5 @@
 using System;
+using DeskAction = MourneveilAshenDesk.ActionId;
 using System.Collections;
 using System.Collections.Generic;
 using TMPro;
@@ -76,6 +77,16 @@ public sealed class MourneveilCastleHub : MonoBehaviour
     private MourneveilHallReturn story;
     private MourneveilThreshold threshold;
     private MourneveilRowen rowen;
+    // A Place to Call Home. Both views call the exact same hub actions.
+    [Header("Ashen Hall v1.10")]
+    [SerializeField] private bool startAtDesk = true;
+    private MourneveilAshenDesk desk;
+    private bool atDesk;
+    private Button deskReturn;
+    private RectTransform classicHeader, hudRoot;
+    private TMP_Text classicTitle, classicPlace;
+    private MourneveilForgottenLibrary bookRoom;
+    private bool InLibrary { get { return bookRoom != null && bookRoom.IsOpen; } }
     private Button rowenButton;
     private TMP_Text rowenCaption;
     private Button hearKnock;
@@ -150,13 +161,20 @@ public sealed class MourneveilCastleHub : MonoBehaviour
             return;
         }
 
+        if (atDesk)
+        {
+            ParkProgress view = parkGame.State;
+            bool tutorial = view.guidedHall && view.supplyNetworkLevel == 0;
+            bool ready = view.blood >= parkGame.NetworkUpgradeCost;
+            desk.Tick(!InLibrary, activeTab != Tab.None, tutorial && !ready, tutorial && ready);
+        }
         if (!pinned && activeTab != Tab.None && closeAt >= 0f &&
             Time.unscaledTime >= closeAt && !pointerOverTab && !pointerOverDrawer)
             CloseDrawer();
 
         if (drawer != null && drawerGroup != null)
         {
-            float destinationX = activeTab == Tab.None ? -590f : 167f;
+            float destinationX = activeTab == Tab.None ? -590f : (atDesk ? 24f : 167f);
             Vector2 destination = new Vector2(destinationX, -186f);
             drawer.anchoredPosition = Vector2.MoveTowards(drawer.anchoredPosition,
                 destination, drawerSlideSpeed * Time.unscaledDeltaTime);
@@ -226,6 +244,7 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         if (inCastle) return;
         if (save) parkGame.SaveCheckpoint();
         inCastle = true;
+        if (desk != null) desk.ResetFocus();
         SuspendParkActors();
         root.gameObject.SetActive(true);
         parkShortcut.gameObject.SetActive(false);
@@ -318,9 +337,21 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         parkShortcutWarning.raycastTarget = false;
 
         root = Rect("CastleHub_Root", host.transform);
-        Stretch(root);
+        // The entire desk uses one centered coordinate system. Letterbox rare aspect ratios.
+        root.anchorMin = root.anchorMax = root.pivot = new Vector2(.5f,.5f);
+        root.anchoredPosition = Vector2.zero;
+        root.sizeDelta = new Vector2(1920,1080);
         Image background = Rect("Castle Scene Artwork", root).gameObject.AddComponent<Image>();
         Stretch(background.rectTransform);
+        Image matte = root.gameObject.AddComponent<Image>();
+        matte.color = new Color(.025f,.02f,.04f,1);
+        // Keep the original child order used by the Restoration and Residents components.
+        RectTransform bars = Rect("Margins",background.rectTransform);
+        Stretch(bars);
+        FullImage(RectAt(bars,"West",-4096,-4096,4096,9272),"Matte",matte.color).raycastTarget = true;
+        FullImage(RectAt(bars,"East",1920,-4096,4096,9272),"Matte",matte.color).raycastTarget = true;
+        FullImage(RectAt(bars,"North",0,-4096,1920,4096),"Matte",matte.color).raycastTarget = true;
+        FullImage(RectAt(bars,"South",0,1080,1920,4096),"Matte",matte.color).raycastTarget = true;
         background.sprite = castleBackground;
         background.color = castleBackground == null ? new Color(0.14f, 0.055f, 0.09f) : Color.white;
         background.preserveAspect = false;
@@ -335,10 +366,16 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         Image header = FullImage(RectAt(root, "Minimal Header", 32, 18, 1856, 62),
             "Header Shade", new Color(0.06f, 0.022f, 0.04f, 0.71f));
         header.raycastTarget = false;
-        Label(root, "Game Name", "MOURNEVEIL   /   THE ETERNAL REIGN", 24,
+        classicHeader = (RectTransform)header.transform.parent;
+        classicTitle = Label(root, "Game Name", "MOURNEVEIL   /   THE ETERNAL REIGN", 24,
             Gold, TextAlignmentOptions.Left, 51, 26, 760, 36);
-        Label(root, "Castle Name", "THE ASHEN HALL", 18,
+        classicPlace = Label(root, "Castle Name", "THE ASHEN HALL", 18,
             Muted, TextAlignmentOptions.Right, 1400, 28, 430, 34);
+        bookRoom = GetComponent<MourneveilForgottenLibrary>();
+        desk = new MourneveilAshenDesk(root, dismiss, UseDesk,
+            () => { if (CanUseDesk()) ClickTab(Tab.Overview); }, ToggleDesk);
+        atDesk = startAtDesk && desk.Installed;
+        deskReturn = ButtonAt(root,"Sit down","VIEW DESK",808,23,264,50,ToggleDesk,Ink);
         CreateHud();
         CreateObjective();
 
@@ -394,12 +431,67 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         Stretch(alcove);
         rowen = alcove.gameObject.AddComponent<MourneveilRowen>();
         rowen.Initialize(parkGame, EndRowen);
+        SetHallControls(true);
 
         if (EventSystem.current == null)
         {
             Debug.LogWarning("[Mourneveil Castle] No EventSystem found. Castle buttons require one (GameObject > UI > Event System).");
         }
         root.gameObject.SetActive(false);
+    }
+
+    private bool CanUseDesk()
+    {
+        return initialized && inCastle && atDesk && !StoryOpen && !InLibrary &&
+            !parkGame.FirstNightActive && parkGame.State.currentHuman == null &&
+            !ThresholdRules.Pending(parkGame.State) && !AshenHallRules.NeedsWelcome(parkGame.State);
+    }
+
+    private void UseDesk(DeskAction id)
+    {
+        if (!CanUseDesk()) return;
+        switch (id)
+        {
+            case DeskAction.Bow:
+            case DeskAction.Notes: CloseDrawer(); break;
+            case DeskAction.Book: ClickTab(Tab.Chronicle); break;
+            case DeskAction.Ledger: ClickTab(Tab.Upgrades); break;
+            case DeskAction.Map: ClickTab(Tab.Expeditions); break;
+            case DeskAction.Portrait: ClickTab(Tab.Servants); break;
+            case DeskAction.Letter: ClickTab(Tab.Letters); break;
+            case DeskAction.Candles: StartRowen(); break;
+            case DeskAction.Flask:
+            case DeskAction.Crate: CloseDrawer(); GatherBlood(); desk.Gathered(); break;
+            case DeskAction.Door: LeaveCastle(true); break;
+        }
+    }
+
+    private void ToggleDesk()
+    {
+        if (!initialized || !inCastle || StoryOpen || InLibrary || !desk.Installed) return;
+        atDesk = !atDesk;
+        pointerOverTab = pointerOverDrawer = false;
+        CloseDrawer();
+        drawerGroup.alpha = 0f;
+        drawerGroup.blocksRaycasts = drawerGroup.interactable = false;
+        drawer.anchoredPosition = new Vector2(-590,-186);
+        SetHallControls(true);
+        RefreshData();
+    }
+
+    private void PlaceExtras()
+    {
+        // Night Orders and the Library build their controls after this canvas.
+        PositionExtra("Night Orders Desk",1075,atDesk ? 1007 : 916);
+        PositionExtra("Forgotten Library Entrance",1500,atDesk ? 1004 : 828);
+        PositionExtra("Library Entrance Notice",1210,atDesk ? 582 : 735);
+    }
+
+    private void PositionExtra(string key, int x, int y)
+    {
+        RectTransform target = root.Find(key) as RectTransform;
+        if (target != null && target.anchoredPosition != new Vector2(x,-y))
+            target.anchoredPosition = new Vector2(x,-y);
     }
 
     private void StartStory()
@@ -485,10 +577,20 @@ public sealed class MourneveilCastleHub : MonoBehaviour
 
     private void SetHallControls(bool visible)
     {
-        rowenButton.gameObject.SetActive(visible && RowenBond.Available(parkGame.State));
-        gather.gameObject.SetActive(visible);
-        enterPark.gameObject.SetActive(visible);
-        infoNote.gameObject.SetActive(visible);
+        bool classic = visible && !atDesk;
+        desk.SetVisible(visible && atDesk);
+        deskReturn.gameObject.SetActive(classic && desk.Installed);
+        classicHeader.gameObject.SetActive(classic);
+        classicTitle.gameObject.SetActive(classic);
+        classicPlace.gameObject.SetActive(classic);
+        rowenButton.gameObject.SetActive(classic && RowenBond.Available(parkGame.State));
+        gather.gameObject.SetActive(classic);
+        enterPark.gameObject.SetActive(classic);
+        infoNote.gameObject.SetActive(classic);
+        hudRoot.anchoredPosition = new Vector2(520,atDesk ? -10 : -98);
+        ((RectTransform)objectiveGroup.transform).anchoredPosition =
+            atDesk ? new Vector2(32,-92) : new Vector2(171,-829);
+        PlaceExtras();
         objectiveGroup.gameObject.SetActive(visible);
         objectiveCompletionNotice.gameObject.SetActive(visible);
         bloodText.transform.parent.gameObject.SetActive(visible);
@@ -516,7 +618,7 @@ public sealed class MourneveilCastleHub : MonoBehaviour
         int slot = 0;
         foreach (KeyValuePair<Tab,Button> entry in tabs)
         {
-            bool visible = TabAvailable(entry.Key);
+            bool visible = !atDesk && TabAvailable(entry.Key);
             entry.Value.gameObject.SetActive(visible);
             if (visible && s.guidedHall)
             {
@@ -524,7 +626,11 @@ public sealed class MourneveilCastleHub : MonoBehaviour
                 tabRect.anchoredPosition = new Vector2(18f,-264f-60f*slot++);
             }
         }
-        rowenButton.gameObject.SetActive(RowenBond.Available(s));
+        PlaceExtras();
+        if (atDesk)
+            desk.Sync(s,TabAvailable(Tab.Chronicle),TabAvailable(Tab.Upgrades),
+                TabAvailable(Tab.Servants),TabAvailable(Tab.Expeditions),TabAvailable(Tab.Letters));
+        rowenButton.gameObject.SetActive(!atDesk && RowenBond.Available(s));
         rowenCaption.text = RowenBond.ButtonText(s);
         revisit.gameObject.SetActive(!s.guidedHall && !s.hallCacheOpened);
         hearKnock.gameObject.SetActive(ThresholdRules.Eligible(s));
@@ -547,12 +653,16 @@ public sealed class MourneveilCastleHub : MonoBehaviour
                 "Two letters have arrived. Read LETTERS to invite a volunteer.";
         }
         else overviewInfo.text = fullOverview;
+        if (atDesk)
+            overviewInfo.text = overviewInfo.text.Replace("Use GATHER", "Click the flask")
+                .Replace("Open UPGRADES", "Open the ledger").Replace("Read LETTERS", "Open the envelope");
     }
 
     private void CreateHud()
     {
         RectTransform hud = RectAt(root, "Compact Stats", 520, 98, 1340, 60);
         FullImage(hud, "Soft HUD Backdrop", new Color(0.065f, 0.026f, 0.045f, 0.78f)).raycastTarget = false;
+        hudRoot = hud;
         bloodText = HudStat(hud, "BLOOD", 0);
         productionText = HudStat(hud, "BLOOD/SEC", 1);
         humanityText = HudStat(hud, "HUMANITY", 2);
@@ -886,12 +996,12 @@ public sealed class MourneveilCastleHub : MonoBehaviour
             {
                 objectiveProgress.text = "Gather Blood  (" + Mathf.FloorToInt(s.blood) + "/" +
                     parkGame.NetworkUpgradeCost + ")";
-                objectiveNext.text = "GATHER animal blood here or hunt in the park.";
+                objectiveNext.text = atDesk ? "Click the flask to gather Blood, or use H to hunt." : "GATHER animal blood here or hunt in the park.";
             }
             else
             {
                 objectiveProgress.text = "Blood gathered! Buy your first route.";
-                objectiveNext.text = "Open UPGRADES and purchase a Supply Route.";
+                objectiveNext.text = atDesk ? "Click the ledger to buy your first Supply Route." : "Open UPGRADES and purchase a Supply Route.";
             }
         }
         else if (followers < 1)
@@ -899,28 +1009,28 @@ public sealed class MourneveilCastleHub : MonoBehaviour
             objectiveStage = 1;
             objectiveTitle.text = "NEXT OBJECTIVE  /  FIRST VAMPIRE";
             objectiveProgress.text = "Recruit your first vampire  (0/1)";
-            objectiveNext.text = "Welcome a volunteer via LETTERS or turn a human in the park.";
+            objectiveNext.text = atDesk ? "Open the envelope or turn a human in the park." : "Welcome a volunteer via LETTERS or turn a human in the park.";
         }
         else if (s.supplyNetworkLevel < 2)
         {
             objectiveStage = 2;
             objectiveTitle.text = "NEXT OBJECTIVE  /  STRENGTHEN SUPPLY";
             objectiveProgress.text = "Upgrade Supply Routes  (1/2)";
-            objectiveNext.text = "Open UPGRADES and invest in passive Blood/sec.";
+            objectiveNext.text = atDesk ? "Open the ledger to bring in more Blood." : "Open UPGRADES and invest in passive Blood/sec.";
         }
         else if (followers < 2)
         {
             objectiveStage = 3;
             objectiveTitle.text = "NEXT OBJECTIVE  /  GROW THE DYNASTY";
             objectiveProgress.text = "Recruit a second vampire  (1/2)";
-            objectiveNext.text = "Read LETTERS or try a turning. Two allies open the way.";
+            objectiveNext.text = atDesk ? "Check the envelope or try a turning in the park." : "Read LETTERS or try a turning. Two allies open the way.";
         }
         else if (s.supplyNetworkLevel < 3)
         {
             objectiveStage = 4;
             objectiveTitle.text = "NEXT OBJECTIVE  /  THE THIRD ROUTE";
             objectiveProgress.text = "Upgrade Supply Routes  (" + s.supplyNetworkLevel + "/3)";
-            objectiveNext.text = "Build a stronger passive income for your house.";
+            objectiveNext.text = atDesk ? "Use the ledger to expand the Supply Route." : "Build a stronger passive income for your house.";
         }
         else
         {
